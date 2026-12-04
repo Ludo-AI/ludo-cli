@@ -3848,17 +3848,17 @@
           {
             "lang": "Shell",
             "label": "cURL",
-            "source": "curl -X POST \"https://api.ludo.ai/api/audio/speech-preset\" \\\n  -H \"Authorization: ApiKey YOUR_API_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"text\":\"string\",\"voice_preset_id\":\"Serious woman\"}'"
+            "source": "curl -X POST \"https://api.ludo.ai/api/audio/speech-preset\" \\\n  -H \"Authorization: ApiKey YOUR_API_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"text\":\"string\",\"voice_preset_id\":\"Rachel\"}'"
           },
           {
             "lang": "JavaScript",
             "label": "JavaScript",
-            "source": "const response = await fetch(\"https://api.ludo.ai/api/audio/speech-preset\", {\n  method: \"POST\",\n  headers: {\n    \"Authorization\": \"ApiKey YOUR_API_KEY\",\n    \"Content-Type\": \"application/json\"\n  },\n  body: JSON.stringify({\n    \"text\": \"string\",\n    \"voice_preset_id\": \"Serious woman\"\n  })\n});\n\nconst data = await response.json();\nconsole.log(data);"
+            "source": "const response = await fetch(\"https://api.ludo.ai/api/audio/speech-preset\", {\n  method: \"POST\",\n  headers: {\n    \"Authorization\": \"ApiKey YOUR_API_KEY\",\n    \"Content-Type\": \"application/json\"\n  },\n  body: JSON.stringify({\n    \"text\": \"string\",\n    \"voice_preset_id\": \"Rachel\"\n  })\n});\n\nconst data = await response.json();\nconsole.log(data);"
           },
           {
             "lang": "Python",
             "label": "Python",
-            "source": "import requests\n\nresponse = requests.post(\n    \"https://api.ludo.ai/api/audio/speech-preset\",\n    headers={\n        \"Authorization\": \"ApiKey YOUR_API_KEY\",\n        \"Content-Type\": \"application/json\"\n    },\n    json={\n      \"text\": \"string\",\n      \"voice_preset_id\": \"Serious woman\"\n    }\n)\n\nprint(response.json())"
+            "source": "import requests\n\nresponse = requests.post(\n    \"https://api.ludo.ai/api/audio/speech-preset\",\n    headers={\n        \"Authorization\": \"ApiKey YOUR_API_KEY\",\n        \"Content-Type\": \"application/json\"\n    },\n    json={\n      \"text\": \"string\",\n      \"voice_preset_id\": \"Rachel\"\n    }\n)\n\nprint(response.json())"
           }
         ],
         "x-credit-description": "This endpoint consumes 1 credits per call",
@@ -5905,6 +5905,16 @@
             "type": "boolean",
             "description": "Use the animation's pixel grid if one is detected. Defaults to true. true: when Ludo detects a pixel grid with confidence, the sheet is packed on it (logical pixels, scaled up by whole blocks); when none is detected, this has no effect. false: always pack as ordinary art, for when the detected grid is wrong for your asset (for example a smooth sprite coming back as coarse blocks). Ignored for forge-pixel animations, which are always packed on their grid."
           },
+          "snap_colors": {
+            "type": "string",
+            "enum": [
+              "strict",
+              "adaptive",
+              "off"
+            ],
+            "description": "Pixel-art sheets only, ignored on any other animation: how the sheet's colours are snapped to a palette. adaptive: the input frames' colours plus the few new colours the animation needs for effects. strict: only the input frames' colours, so an effect such as fire or a glow takes the nearest of them. off: the colours as the video model drew them. Defaults to adaptive.",
+            "example": "strict"
+          },
           "save_normals": {
             "type": "boolean",
             "default": false,
@@ -6207,6 +6217,16 @@
           "use_pixel_grid": {
             "type": "boolean",
             "description": "Use the animation's pixel grid if one is detected. Defaults to true. true: when Ludo detects a pixel grid with confidence, the sheet is packed on it (logical pixels, scaled up by whole blocks); when none is detected, this has no effect. false: always pack as ordinary art, for when the detected grid is wrong for your asset (for example a smooth sprite coming back as coarse blocks). Ignored for forge-pixel animations, which are always packed on their grid."
+          },
+          "snap_colors": {
+            "type": "string",
+            "enum": [
+              "strict",
+              "adaptive",
+              "off"
+            ],
+            "description": "Pixel-art sheets only, ignored on any other animation: how the sheet's colours are snapped to a palette. adaptive: the input frames' colours plus the few new colours the animation needs for effects. strict: only the input frames' colours, so an effect such as fire or a glow takes the nearest of them. off: the colours as the video model drew them. Defaults to adaptive.",
+            "example": "strict"
           },
           "save_normals": {
             "type": "boolean",
@@ -6594,6 +6614,16 @@
             "type": "boolean",
             "description": "Use the animation's pixel grid if one is detected. Defaults to true. true: when Ludo detects a pixel grid with confidence, the sheet is packed on it (logical pixels, scaled up by whole blocks); when none is detected, this has no effect. false: always pack as ordinary art, for when the detected grid is wrong for your asset (for example a smooth sprite coming back as coarse blocks). Ignored for forge-pixel animations, which are always packed on their grid."
           },
+          "snap_colors": {
+            "type": "string",
+            "enum": [
+              "strict",
+              "adaptive",
+              "off"
+            ],
+            "description": "Pixel-art sheets only, ignored on any other animation: how the sheet's colours are snapped to a palette. adaptive: the input frames' colours plus the few new colours the animation needs for effects. strict: only the input frames' colours, so an effect such as fire or a glow takes the nearest of them. off: the colours as the video model drew them. Defaults to adaptive.",
+            "example": "strict"
+          },
           "model": {
             "type": "string",
             "description": "Model to use. Available models:\n- \"hydra\" (Hydra): 3 credits/s · Best motion and prompt adherence\n- \"ignis\" (Ignis): 1.5 credits/s · Cheapest alternative, for simple body shapes and simple actions\n- \"ignis-pixel\" (Ignis Pixel): 1.5 credits/s · Best for low-res pixel art animations\n- \"forge\" (Forge): 2 credits/s · LEGACY - scheduled for removal, do not use for new work\n- \"forge-pixel\" (Forge Pixel): 2 credits/s · LEGACY - scheduled for removal, do not use for new work\n- \"tango\" (Tango): 4 credits/s, min charge 4 credits · LEGACY - scheduled for removal, do not use for new work\nModels marked LEGACY still work for existing integrations but will be removed; pick a current model for anything new.\nignis takes the motion presets (preset_id) only and fails on a reference video - use hydra for custom footage. ignis-pixel expects real pixel art - a perfect pixel grid at its natural resolution; convert art that only looks pixelated with convertToPixelArt (free) first.",
@@ -6816,6 +6846,16 @@
             "type": "boolean",
             "description": "Use the animation's pixel grid if one is detected. true: when Ludo detects a pixel grid with confidence, the sheet is packed on it (logical pixels, scaled up by whole blocks); when none is detected, this has no effect. false: always pack as ordinary art, for when the detected grid is wrong for your asset (for example a smooth sprite coming back as coarse blocks). Ignored for forge-pixel animations, which are always packed on their grid. Unset keeps the source spritesheet's setting (true unless it was made with false)."
           },
+          "snap_colors": {
+            "type": "string",
+            "enum": [
+              "strict",
+              "adaptive",
+              "off"
+            ],
+            "description": "Pixel-art sheets only, ignored on any other animation: how the sheet's colours are snapped to a palette. adaptive: the input frames' colours plus the few new colours the animation needs for effects. strict: only the input frames' colours, so an effect such as fire or a glow takes the nearest of them. off: the colours as the video model drew them. Unset keeps the source spritesheet's mode (adaptive unless it was made with another).",
+            "example": "strict"
+          },
           "save_normals": {
             "type": "boolean",
             "default": false,
@@ -6936,6 +6976,16 @@
             "type": "boolean",
             "description": "Use the animation's pixel grid if one is detected. true: when Ludo detects a pixel grid with confidence, the sheet is packed on it (logical pixels, scaled up by whole blocks); when none is detected, this has no effect. false: always pack as ordinary art, for when the detected grid is wrong for your asset (for example a smooth sprite coming back as coarse blocks). Ignored for forge-pixel animations, which are always packed on their grid. Unset keeps the source spritesheet's setting (true unless it was made with false)."
           },
+          "snap_colors": {
+            "type": "string",
+            "enum": [
+              "strict",
+              "adaptive",
+              "off"
+            ],
+            "description": "Pixel-art sheets only, ignored on any other animation: how the sheet's colours are snapped to a palette. adaptive: the input frames' colours plus the few new colours the animation needs for effects. strict: only the input frames' colours, so an effect such as fire or a glow takes the nearest of them. off: the colours as the video model drew them. Unset keeps the source spritesheet's mode (adaptive unless it was made with another).",
+            "example": "strict"
+          },
           "save_normals": {
             "type": "boolean",
             "default": false,
@@ -7026,6 +7076,16 @@
           "use_pixel_grid": {
             "type": "boolean",
             "description": "Use the animation's pixel grid if one is detected. true: when Ludo detects a pixel grid with confidence, the sheet is packed on it (logical pixels, scaled up by whole blocks); when none is detected, this has no effect. false: always pack as ordinary art, for when the detected grid is wrong for your asset (for example a smooth sprite coming back as coarse blocks). Ignored for forge-pixel animations, which are always packed on their grid. Unset keeps the source spritesheet's setting (true unless it was made with false). Re-cutting with false fixes a sheet whose detected grid is wrong without generating it again."
+          },
+          "snap_colors": {
+            "type": "string",
+            "enum": [
+              "strict",
+              "adaptive",
+              "off"
+            ],
+            "description": "Pixel-art sheets only, ignored on any other animation: how the sheet's colours are snapped to a palette. adaptive: the input frames' colours plus the few new colours the animation needs for effects. strict: only the input frames' colours, so an effect such as fire or a glow takes the nearest of them. off: the colours as the video model drew them. Unset keeps the source spritesheet's mode (adaptive unless it was made with another). Adjusting is free, so this switches an existing sheet's mode without generating the animation again.",
+            "example": "strict"
           },
           "save_normals": {
             "type": "boolean",
@@ -9387,20 +9447,6 @@
             "type": "string",
             "description": "Voice preset identifier. Two families of voices: the ones named by a first name (e.g. \"Rachel\", \"Roger\") take a delivery note and no emotion; the descriptive ones (e.g. \"Serious woman\", \"Deep voice man\") take an emotion and no delivery note.",
             "enum": [
-              "Serious woman",
-              "Wise woman",
-              "Calm woman",
-              "Fast-paced woman",
-              "Calm young girl",
-              "Expressive teen girl",
-              "Calm teen girl",
-              "Sweet girl",
-              "Patient man",
-              "Determined man",
-              "Young elegant man",
-              "Teen boy",
-              "Friendly man",
-              "Deep voice man",
               "Rachel",
               "Aria",
               "Roger",
@@ -9421,9 +9467,23 @@
               "Brian",
               "Daniel",
               "Lily",
-              "Bill"
+              "Bill",
+              "Serious woman",
+              "Wise woman",
+              "Calm woman",
+              "Fast-paced woman",
+              "Calm young girl",
+              "Expressive teen girl",
+              "Calm teen girl",
+              "Sweet girl",
+              "Patient man",
+              "Determined man",
+              "Young elegant man",
+              "Teen boy",
+              "Friendly man",
+              "Deep voice man"
             ],
-            "example": "Serious woman"
+            "example": "Rachel"
           },
           "emotion": {
             "type": "string",
@@ -9453,42 +9513,6 @@
               "English",
               "Afrikaans",
               "Arabic",
-              "Bulgarian",
-              "Catalan",
-              "Chinese",
-              "Chinese,Yue",
-              "Croatian",
-              "Czech",
-              "Danish",
-              "Filipino",
-              "Finnish",
-              "French",
-              "German",
-              "Greek",
-              "Hebrew",
-              "Hindi",
-              "Hungarian",
-              "Indonesian",
-              "Italian",
-              "Japanese",
-              "Korean",
-              "Malay",
-              "Norwegian",
-              "Nynorsk",
-              "Persian",
-              "Polish",
-              "Portuguese",
-              "Romanian",
-              "Russian",
-              "Slovak",
-              "Slovenian",
-              "Spanish",
-              "Swedish",
-              "Tamil",
-              "Thai",
-              "Turkish",
-              "Ukrainian",
-              "Vietnamese",
               "Armenian",
               "Assamese",
               "Asturian",
@@ -9496,45 +9520,81 @@
               "Belarusian",
               "Bengali",
               "Bosnian",
+              "Bulgarian",
               "Burmese",
+              "Catalan",
               "Cebuano",
+              "Chinese",
+              "Chinese,Yue",
+              "Croatian",
+              "Czech",
+              "Danish",
               "Dutch",
               "Estonian",
+              "Filipino",
+              "Finnish",
+              "French",
               "Galician",
               "Georgian",
+              "German",
+              "Greek",
               "Gujarati",
               "Hausa",
+              "Hebrew",
+              "Hindi",
+              "Hungarian",
               "Icelandic",
+              "Indonesian",
               "Irish",
+              "Italian",
+              "Japanese",
               "Javanese",
               "Kannada",
               "Kazakh",
+              "Korean",
               "Kyrgyz",
               "Latvian",
               "Lingala",
               "Lithuanian",
               "Luxembourgish",
               "Macedonian",
+              "Malay",
               "Malayalam",
               "Maltese",
               "Maori",
               "Marathi",
               "Mongolian",
               "Nepali",
+              "Norwegian",
               "Occitan",
               "Odia",
               "Pashto",
+              "Persian",
+              "Polish",
+              "Portuguese",
               "Punjabi",
+              "Romanian",
+              "Russian",
               "Serbian",
               "Sindhi",
+              "Slovak",
+              "Slovenian",
               "Somali",
+              "Spanish",
               "Swahili",
+              "Swedish",
               "Tajik",
+              "Tamil",
               "Telugu",
+              "Thai",
+              "Turkish",
+              "Ukrainian",
               "Urdu",
               "Uzbek",
+              "Vietnamese",
               "Welsh",
-              "Yoruba"
+              "Yoruba",
+              "Nynorsk"
             ],
             "example": "auto"
           },
