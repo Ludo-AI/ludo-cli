@@ -361,24 +361,26 @@ test("--dry-run prices the request and submits nothing", async () => {
 
 test("--max-credits refuses a request that costs more, before submitting", async () => {
   const from = seen.length;
-  const { code, stderr } = await run(["audio", "sound-effect", "--description", "boom", "--max-credits", "1"]);
+  // 10 s of sound effect: 0.2 credits/s, so up to 2 credits.
+  const { code, stderr } = await run(["audio", "sound-effect", "--description", "boom", "--duration", "10", "--max-credits", "1"]);
   assert.equal(code, 11);
-  assert.match(stderr, /This would cost 2 credits, over --max-credits 1/);
+  assert.match(stderr, /This would cost up to 2 credits, over --max-credits 1/);
   assert.equal(posts(from, "/api/audio/sound-effect").length, 0);
 });
 
 test("the spending budget stops a session at its limit, and ludo spend tracks and resets it", async () => {
   const cwd = tmp();
   const env = { LUDO_MAX_CREDITS: "3" };
-  assert.equal((await run(["audio", "sound-effect", "--description", "boom"], { cwd, env })).code, 0);
-  const over = await run(["audio", "sound-effect", "--description", "boom"], { cwd, env });
+  const boom = ["audio", "sound-effect", "--description", "boom", "--duration", "10"];
+  assert.equal((await run(boom, { cwd, env })).code, 0);
+  const over = await run(boom, { cwd, env });
   assert.equal(over.code, 11);
   assert.match(over.stderr, /Spending budget reached: 2 credits spent of 3 credits \(LUDO_MAX_CREDITS\)/);
   const s = JSON.parse((await run(["spend", "--json"], { cwd, env })).stdout);
   assert.equal(s.spent, 2);
   assert.equal(s.remaining, 1);
   await run(["spend", "reset"], { cwd, env });
-  assert.equal((await run(["audio", "sound-effect", "--description", "boom"], { cwd, env })).code, 0);
+  assert.equal((await run(boom, { cwd, env })).code, 0);
 });
 
 test("a request whose price is unknown is refused under a limit unless --force", async () => {
@@ -524,7 +526,7 @@ test("ludo batch runs every job, keeps going past a failure and reports each", a
 
 test("ludo batch checks the total against the guard before running anything", async () => {
   const cwd = tmp();
-  fs.writeFileSync(path.join(cwd, "jobs.json"), JSON.stringify([{ command: "audio sound-effect", description: "a" }, { command: "audio sound-effect", description: "b" }]));
+  fs.writeFileSync(path.join(cwd, "jobs.json"), JSON.stringify([{ command: "audio sound-effect", description: "a", duration: 10 }, { command: "audio sound-effect", description: "b", duration: 10 }]));
   const from = seen.length;
   const dry = JSON.parse((await run(["batch", "jobs.json", "--dry-run"], { cwd })).stdout);
   assert.equal(dry.credits, 4);
@@ -579,7 +581,7 @@ test("--n with --request-id gives each job its own id, so the API does not dedup
 });
 
 test("--n prices every variation and applies to generations only", async () => {
-  const dry = JSON.parse((await run(["audio", "sound-effect", "--description", "boom", "--n", "5", "--dry-run"])).stdout);
+  const dry = JSON.parse((await run(["audio", "sound-effect", "--description", "boom", "--duration", "10", "--n", "5", "--dry-run"])).stdout);
   assert.equal(dry.credits, 10);
   const bad = await run(["account", "--n", "2"]);
   assert.equal(bad.code, 2);
@@ -607,7 +609,7 @@ test("--n within the API's own n and --no-wait submit one job and print it", asy
 test("a job left running counts at its estimate, and waiting on it later replaces rather than adds", async () => {
   const cwd = tmp();
   const env = { LUDO_MAX_CREDITS: "100" };
-  const queued = await run(["audio", "sound-effect", "--description", "boom", "--no-wait"], { cwd, env });
+  const queued = await run(["audio", "sound-effect", "--description", "boom", "--duration", "10", "--no-wait"], { cwd, env });
   const id = JSON.parse(queued.stdout).id;
   let s = JSON.parse((await run(["spend", "--json"], { cwd, env })).stdout);
   assert.deepEqual([s.spent, s.jobs], [2, 1]);
