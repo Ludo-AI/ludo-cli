@@ -164,6 +164,38 @@ test("estimates follow the published prices", () => {
   assert.equal(estimatePrice(byId("upscaleVideo"), {}).credits, undefined);
 });
 
+// Audio priced per second or per character (Dec 2026), as the server's
+// regenerated spec words it (prometheus-server public-swagger-audio-pricing).
+test("audio is estimated from its rate, held for its duration, text or limit", () => {
+  const audio = (operationId, detail) => ({ operationId, fields: [], creditDetail: detail });
+  const sfx = audio("createSoundEffect", "This endpoint consumes 4 credits per call at most, for the 20-second limit: 0.2 credits per second of audio generated, at least 1 credit, rounded to 0.1 credits. A call is held for its duration, or for the limit when duration is 0 (automatic). What is not generated is refunded when the call finishes.");
+  const music = audio("createMusic", "This endpoint consumes 5 credits per call at most, for the 300-second limit: 1 credit per minute of audio generated, at least 1 credit, rounded to 0.1 credits. A call is held for its duration, or for the limit when duration is 0 (automatic). What is not generated is refunded when the call finishes.");
+  const remix = audio("createAudioTransform", "This endpoint consumes 5 credits per call at most, for the 300-second limit: 1 credit per minute of audio generated, at least 1 credit, rounded to 0.1 credits. A remix is as long as its sample: it is held for the sample's length when the sample is one of your generations, else for the limit. What is not generated is refunded when the call finishes.");
+  const extend = audio("createAudioExtend", "This endpoint consumes 5 credits per call at most, for the 300-second limit: 1 credit per minute of audio generated, at least 1 credit, rounded to 0.1 credits. Only the part added to the sample is charged: duration is the total length, the sample included, so a call is held for that total (the limit when duration is 0) minus the sample's length when the sample is one of your generations. What is not generated is refunded when the call finishes.");
+  const speech = audio("createSpeech", "This endpoint consumes 10 credits per call at most, for the 1,000-character limit: 10 credits per 1,000 characters of text, at least 0.5 credits, rounded to 0.1 credits. A call is held for the length of its text. What is not generated is refunded when the call finishes.");
+
+  assert.equal(estimatePrice(sfx, { duration: 7.5 }).credits, 1.5);
+  assert.equal(estimatePrice(sfx, { duration: 2 }).credits, 1); // the minimum
+  assert.equal(estimatePrice(sfx, { duration: 0 }).credits, 4); // auto: the limit
+  assert.equal(estimatePrice(sfx, {}).credits, 4);
+  assert.equal(estimatePrice(sfx, { duration: 60 }).credits, 4); // capped at the limit
+  assert.equal(estimatePrice(music, { duration: 150 }).credits, 2.5);
+  assert.equal(estimatePrice(music, {}).credits, 5);
+  assert.equal(estimatePrice(remix, { duration: 30 }).credits, 5); // as long as the sample
+  assert.equal(estimatePrice(extend, { duration: 90 }).credits, 1.5);
+  assert.match(estimatePrice(extend, { duration: 90 }).note, /part added/);
+  assert.equal(estimatePrice(speech, { text: "x".repeat(120) }).credits, 1.2);
+  assert.equal(estimatePrice(speech, { text: "Hi" }).credits, 0.5);
+  assert.equal(estimatePrice(speech, {}).credits, 10);
+  for (const command of [sfx, music, remix, extend, speech]) {
+    assert.equal(estimatePrice(command, {}).exact, false, command.operationId);
+  }
+  // A budget can hold every audio call: none is unknown.
+  assert.equal(totalOf([estimatePrice(sfx, {}), estimatePrice(speech, { text: "Hi" })]).credits, 4.5);
+  // The flat prices of the specs before stay as they were.
+  assert.deepEqual(estimatePrice(audio("createMusic", "This endpoint consumes 2 credits per call"), {}), { credits: 2, exact: true });
+});
+
 test("a total is unknown when any part is", () => {
   assert.deepEqual(totalOf([{ credits: 2, exact: true }, { credits: 1.5, exact: true }]), { credits: 3.5, exact: true, note: undefined });
   assert.equal(totalOf([{ credits: 2, exact: true }, { exact: false, note: "?" }]).credits, undefined);

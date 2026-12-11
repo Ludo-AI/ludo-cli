@@ -10,6 +10,11 @@ import type { Command } from "./commands.js";
 //    minimum; 3s = 9, ...) · Forge (1.5 credits/s, minimum charge 4 credits
 //    per generation; ...) · Griffin (flat 12 credits per generation)"
 //                                      per model and second, or flat per model
+//   "consumes 4 credits per call at most, for the 20-second limit: 0.2 credits
+//    per second of audio generated, at least 1 credit, ..."
+//                                      audio (Dec 2026): per second, minute or
+//                                      1,000 characters, held for the most a
+//                                      call can cost
 //
 // Duration-priced jobs are charged max(rate x produced seconds, minimum),
 // never more than for the duration requested, so the estimate is the most the
@@ -106,6 +111,37 @@ function perCallPrice(command: Command, body: Record<string, unknown>, text: str
   return { credits: round1(credits), exact: false, note: `at most (${notes.join("; ")})` };
 }
 
+// Audio is billed on what is generated, never more than the request holds:
+// its duration (Extend's is the total, the sample included), its text, or the
+// limit when the duration is 0 (automatic) or the length is the sample's
+// (Remix). The phrases are the server's (scripts/generate-public-swagger.js,
+// pinned by its public-swagger-audio-pricing test).
+function audioPrice(command: Command, body: Record<string, unknown>, text: string): Price | undefined {
+  const most = /consumes ([\d.]+) credits? per call at most, for the ([\d,]+)-(second|character) limit/i.exec(text);
+  const rate = /: ([\d.]+) credits? per (second|minute|([\d,]+) characters)\b/i.exec(text);
+  if (!most || !rate) return undefined;
+  const limit = Number(most[2].replace(/,/g, ""));
+  const per = rate[3] ? Number(rate[3].replace(/,/g, "")) : rate[2] === "minute" ? 60 : 1;
+  const least = Number(/at least ([\d.]+) credits?/i.exec(text)?.[1] ?? 0);
+  const cost = (units: number) => round1(Math.max((units * Number(rate[1])) / per, least));
+  const billed = "billed on what is generated";
+  if (most[3] === "character") {
+    const said = body.text;
+    if (typeof said !== "string") return { credits: Number(most[1]), exact: false, note: `at most, for the ${limit.toLocaleString("en-US")}-character limit` };
+    return { credits: cost(Math.min(said.length, limit)), exact: false, note: `at most (${billed})` };
+  }
+  if (command.operationId === "createAudioTransform") {
+    return { credits: Number(most[1]), exact: false, note: `at most: a remix is as long as its sample, ${limit} s at the longest` };
+  }
+  const asked = Number(body.duration ?? fieldDefault(command, "duration") ?? 0);
+  if (!(asked > 0)) return { credits: Number(most[1]), exact: false, note: `at most, for the ${limit}-second limit (duration 0 is automatic)` };
+  const seconds = Math.min(asked, limit);
+  if (command.operationId === "createAudioExtend") {
+    return { credits: cost(seconds), exact: false, note: "at most: only the part added to the sample is charged" };
+  }
+  return { credits: cost(seconds), exact: false, note: `at most (${billed})` };
+}
+
 export function estimatePrice(command: Command, body: Record<string, unknown>): Price {
   const text = command.creditDetail || command.credits || "";
   if (!text) return { credits: 0, exact: true };
@@ -127,6 +163,8 @@ export function estimatePrice(command: Command, body: Record<string, unknown>): 
       : String(directions).split(",").filter(s => s.trim()).length;
     return { credits: round1(Number(perDirection[1]) * Math.max(1, count)), exact: true };
   }
+  const audio = audioPrice(command, body, text);
+  if (audio) return audio;
   const perCall = /consumes ([\d.]+) credits? per call/i.exec(text);
   if (perCall) return perCallPrice(command, body, text, Number(perCall[1]));
 
