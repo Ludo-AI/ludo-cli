@@ -176,6 +176,7 @@ ludo toolbox image rotate hero.png --by 90
 ludo toolbox image outline hero.png --color "#1a1c2c" # 1 px, no corners; --shape square, --width 2
 ludo toolbox image shadow hero.png --offset 2,2 --opacity 40
 ludo toolbox image convert hero.png --to webp       # lossless WebP
+ludo toolbox image psd head.png torso.png bg.png    # stack layers into one Photoshop PSD (or pass a layers.json folder)
 
 # Palettes: list and save one (.hex, .gpl, .pal, .txt, .png), map onto a Lospec palette or
 # another sprite's colours, or swap colours (a red enemy becomes a blue one).

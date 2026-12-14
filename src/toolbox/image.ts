@@ -31,7 +31,8 @@ import { resizeNearest, resizePillow } from "./resample.js";
 import { PaletteMap } from "./quantize.js";
 import { coloursOf, hexOf, loadPalette, PALETTE_EXTENSIONS, PaletteError, savePalette } from "./palette.js";
 import { dropShadow, margins, outline, type Shape } from "./effects.js";
-import { encodeWebp } from "../tty/webp-encode.js";
+import { encodeWebp, WEBP_MAX_SIDE } from "../tty/webp-encode.js";
+import { encodePsd, PsdError, type PsdLayer } from "./psd.js";
 
 // Every image tool runs the same way: one image, or every frame of a sheet
 // whose grid is known (its Ludo stamp, or --grid) with the same numbers, then
@@ -568,6 +569,17 @@ TOOLS.push({
     const to = (textFlag(call, "--to") ?? "png").toLowerCase().replace(/^\./, "");
     if (to !== "png" && to !== "webp") throw usageError(`--to takes png or webp (got "${to}")`);
     const src = loadImageFile(call.args[0]);
+    // WebP stores each side in 14 bits. A long strip sheet goes past that
+    // (17640x256 crashed the encoder, LUDO-CLI-K): refused before anything
+    // is written.
+    const { width, height } = src.image;
+    if (to === "webp" && (width > WEBP_MAX_SIDE || height > WEBP_MAX_SIDE)) {
+      throw new CliError(
+        `${shown(src.file)} is ${width}x${height}: a WebP is at most ${WEBP_MAX_SIDE} pixels a side`,
+        EXIT.BAD_INPUT,
+        "Keep it as PNG (--to png), or lay the frames out in a squarer grid first: `ludo toolbox sprite slice` (with --grid if it asks), then `ludo toolbox sprite join --cols <n>`."
+      );
+    }
     const file = freeName(ctx.outDir, ctx.globals.name || baseOf(src.file), `.${to}`);
     if (to === "png") writePng(file, src.image, carriedChunks(src, src.grid, { trim: src.trim, extrude: src.extrude }));
     else {
@@ -628,5 +640,111 @@ TOOLS.push({
       const trim = trimRotated(src.trim, turns);
       return { frames: out, trim, facts: { rotated: turns * 90, ...trimJson(trim) }, says: `Rotated ${turns * 90} degrees clockwise` };
     });
+  }
+});
+
+// Reads a folder holding a Ludo `layers.json` (from `ludo image decompose-layers`
+// or the layers zip) into ordered { file, name } entries, front to back.
+function layersFromManifestDir(dir: string): { file: string; name: string }[] {
+  const manifestPath = path.join(dir, "layers.json");
+  if (!fs.existsSync(manifestPath)) {
+    throw new CliError(
+      `${shown(dir)} is a folder with no layers.json`,
+      EXIT.BAD_INPUT,
+      "Pass individual layer images (`ludo toolbox image psd head.png torso.png ...`), or a folder containing a Ludo layers.json."
+    );
+  }
+  let parsed: any;
+  try {
+    parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  } catch (err) {
+    throw new CliError(`Cannot read ${shown(manifestPath)}: ${(err as Error).message}`, EXIT.BAD_INPUT);
+  }
+  if (!Array.isArray(parsed?.layers) || !parsed.layers.length) {
+    throw new CliError(`${shown(manifestPath)} has no "layers" array`, EXIT.BAD_INPUT);
+  }
+  const root = path.resolve(dir);
+  const sorted = [...parsed.layers].sort((a, b) => (Number(a?.z_index) || 0) - (Number(b?.z_index) || 0));
+  return sorted.map((entry: any, i: number) => {
+    const rel = typeof entry?.file === "string" ? entry.file : "";
+    if (!rel) throw new CliError(`${shown(manifestPath)}: layer ${i} has no "file" field`, EXIT.BAD_INPUT);
+    const abs = path.resolve(root, rel);
+    const relative = path.relative(root, abs);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+      throw new CliError(`${shown(manifestPath)}: layer file "${rel}" escapes ${shown(dir)}`, EXIT.BAD_INPUT);
+    }
+    return { file: abs, name: String(entry.name || entry.id || baseOf(rel)) };
+  });
+}
+
+TOOLS.push({
+  group: "image",
+  name: "psd",
+  args: "<images-or-dir...>",
+  summary: "Stack layer images (or a layers.json folder) into one layered PSD",
+  details: [
+    "Pass layer images front to back (first image is the top layer), or pass a folder with a Ludo layers.json from Split into Layers.",
+    "Every layer must share the same canvas size. Writes an 8-bit RGBA Photoshop PSD (PackBits RLE) with Unicode layer names and a merged preview."
+  ],
+  flags: [
+    { flag: "--bottom-up", description: "Input files are ordered back to front (first image is the bottom layer)" }
+  ],
+  async run(ctx, call) {
+    if (!call.args.length) {
+      throw usageError("ludo toolbox image psd <layer1.png> [layer2.png ...] | <layers-dir> [--bottom-up]");
+    }
+    const bottomUp = call.flags.has("--bottom-up");
+    let entries: { file: string; name: string }[];
+    let defaultStem: string;
+
+    if (call.args.length === 1 && fs.existsSync(call.args[0]) && fs.statSync(call.args[0]).isDirectory()) {
+      const dir = call.args[0];
+      entries = layersFromManifestDir(dir);
+      defaultStem = path.basename(path.resolve(dir)) || "layers";
+    } else {
+      entries = call.args.map(f => ({ file: f, name: baseOf(f) }));
+      defaultStem = baseOf(call.args[0]);
+    }
+    if (bottomUp) entries = [...entries].reverse();
+
+    const layers: PsdLayer[] = entries.map(e => ({
+      name: e.name,
+      image: loadImageFile(e.file).image
+    }));
+
+    let data: Buffer;
+    try {
+      data = encodePsd(layers);
+    } catch (err) {
+      if (err instanceof PsdError) throw new CliError(err.message, EXIT.BAD_INPUT);
+      throw err;
+    }
+
+    const file = freeName(ctx.outDir, ctx.globals.name || defaultStem, ".psd");
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, data);
+    } catch (err) {
+      throw new CliError(`Could not write ${shown(file)}: ${(err as Error).message}`, EXIT.BAD_INPUT);
+    }
+
+    const { width, height } = layers[0].image;
+    if (ctx.jsonOut) {
+      printJson(
+        {
+          saved: shown(file),
+          width,
+          height,
+          bytes: data.length,
+          layers: layers.map((l, i) => ({ name: l.name, z_index: i }))
+        },
+        false
+      );
+    } else {
+      process.stdout.write(
+        `Saved ${shown(file)} (${width}x${height}, ${layers.length} layer${layers.length === 1 ? "" : "s"}, ${Math.max(1, Math.round(data.length / 1024))} KB)\n`
+      );
+    }
+    return EXIT.OK;
   }
 });

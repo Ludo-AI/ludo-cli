@@ -363,10 +363,13 @@ function encodeFrameLossless(img: Image): Uint8Array {
   return w.finish();
 }
 
+/** The most pixels a side a WebP can hold (VP8L stores each side in 14 bits). */
+export const WEBP_MAX_SIDE = 16384;
+
 /** A lossless WebP file (RIFF, one VP8L chunk) of the image. */
 export function encodeWebp(img: Image): Buffer {
   const { width, height } = img;
-  if (width < 1 || height < 1 || width > 16384 || height > 16384) throw new WebpError("TOO_LARGE", `a WebP is 1-16384 pixels a side, not ${width}x${height}`);
+  if (width < 1 || height < 1 || width > WEBP_MAX_SIDE || height > WEBP_MAX_SIDE) throw new WebpError("TOO_LARGE", `a WebP is 1-${WEBP_MAX_SIDE} pixels a side, not ${width}x${height}`);
   if (img.rgba.length !== width * height * 4) throw new Error("the image needs 4 bytes a pixel");
   const frame = encodeFrameLossless(img);
   const pad = frame.length & 1;

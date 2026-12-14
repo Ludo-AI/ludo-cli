@@ -10,7 +10,7 @@ import { resolveFlags } from "./args.js";
 import { SAVED_ANSWERS, savesFiles, type Command } from "./commands.js";
 import { resolveApiKey, resolveApiUrl } from "./config.js";
 import { CliError, EXIT } from "./errors.js";
-import { collectUrls, downloadAll, extractInlineFiles, JobWatcher, sleep, TERMINAL, waitForJob, type Earlier, type SavedFile } from "./jobs.js";
+import { collectUrls, downloadAll, extractInlineFiles, freePath, JobWatcher, sleep, TERMINAL, waitForJob, type Earlier, type SavedFile } from "./jobs.js";
 import { accountSummary, isAgent } from "./login.js";
 import { estimatePrice, formatCredits, type Price } from "./pricing.js";
 import { defaultsFor, projectPath, type Project } from "./project.js";
@@ -18,6 +18,7 @@ import { AUDIO_EXT, copyText, IMAGE_EXT, openFile, playAudio } from "./tty/actio
 import { creditsBar, nextStep, spinner } from "./tty/flair.js";
 import { ENGINE_FILE, writeEngineFile } from "./tty/engines.js";
 import { convertToPng, loadImage } from "./tty/image.js";
+import { encodePsd, type PsdLayer } from "./toolbox/psd.js";
 import { isInlineFile } from "./inline.js";
 import { exitNow } from "./shutdown.js";
 import { noteJob } from "./telemetry.js";
@@ -271,9 +272,17 @@ export async function saveResult(ctx: Ctx, job: any, label: string, naming: Nami
     const maps = all.filter(u => mapsOf.has(u) && all.includes(mapsOf.get(u)!));
     const urls = all.filter(u => !maps.includes(u));
     // Files of a per-direction result are named after their direction
-    // (-SW, -N); variations keep their own -v1, -v2.
+    // (-SW, -N); decomposeLayers results get descriptive suffixes (-preview,
+    // -layers.zip, -spine.zip, -layer-00-<id>); variations keep -v1, -v2.
     const directions = directionsOf(record.result);
-    const suffix = naming.suffix || (directions.size ? (i: number) => (directions.has(urls[i]) ? `-${directions.get(urls[i])}` : "") : undefined);
+    const decomposeNames = decomposeNamesOf(record.result);
+    const suffix =
+      naming.suffix ||
+      (directions.size
+        ? (i: number) => (directions.has(urls[i]) ? `-${directions.get(urls[i])}` : "")
+        : decomposeNames.size
+        ? (i: number) => decomposeNames.get(urls[i]) ?? (urls.length > 1 ? `-${i + 1}` : "")
+        : undefined);
     const downloaded: SavedResult["files"] = globals.download && urls.length ? await downloadAll(urls, dir, prefix, ctx.log, suffix, earlier) : [];
     downloaded.forEach((f, i) => (f.variation = naming.variationOf?.(i)));
     for (const map of globals.download ? maps : []) {
@@ -349,10 +358,12 @@ export async function saveResult(ctx: Ctx, job: any, label: string, naming: Nami
         downloaded.splice(downloaded.indexOf(f), 1);
       }
     }
+    const psdFile = globals.download ? buildDecomposePsd(ctx, record.result, downloaded, dir, prefix, earlier) : undefined;
     const constant = naming.variationOf?.(-1);
     const rel = (p: string) => path.relative(process.cwd(), p) || p;
     files = [
       ...downloaded,
+      ...(psdFile ? [{ ...psdFile, variation: constant }] : []),
       ...inline.files.map(f => ({ ...f, variation: constant })),
       ...engineFiles.map(f => ({ ...f, variation: sheetFile?.variation ?? constant, ...(before.includes(path.resolve(f.path)) ? { reused: true } : {}) }))
     ].map(f => ({ ...f, path: rel(f.path) }));
@@ -414,6 +425,94 @@ export function directionsOf(result: any): Map<string, string> {
     for (const url of collectUrls(item)) if (!found.has(url)) found.set(url, item.direction);
   }
   return found;
+}
+
+const layerSlug = (value: unknown, fallback: string) =>
+  String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40) || fallback;
+
+function isDecomposeResult(result: any): result is { url?: string; preview_url?: string; zip_url?: string; spine_json_url?: string; spine_zip_url?: string; layers: any[] } {
+  return (
+    !!result &&
+    typeof result === "object" &&
+    !Array.isArray(result) &&
+    Array.isArray(result.layers) &&
+    result.layers.length > 0 &&
+    result.layers.every((l: any) => l && typeof l === "object" && typeof l.url === "string")
+  );
+}
+
+// decomposeLayers returns a composite url, an annotated preview, a PNG zip,
+// optional Spine JSON + zip, and one WebP per layer. Naming each by its role
+// keeps the layers zip and Spine zip distinguishable and puts layers in z-order.
+export function decomposeNamesOf(result: any): Map<string, string> {
+  const found = new Map<string, string>();
+  if (!isDecomposeResult(result)) return found;
+  if (typeof result.url === "string") found.set(result.url, "");
+  if (typeof result.preview_url === "string") found.set(result.preview_url, "-preview");
+  if (typeof result.zip_url === "string") found.set(result.zip_url, "-layers");
+  if (typeof result.spine_json_url === "string") found.set(result.spine_json_url, "-spine");
+  if (typeof result.spine_zip_url === "string") found.set(result.spine_zip_url, "-spine");
+  const used = new Set<string>();
+  const sorted = [...result.layers].sort((a, b) => (Number(a.z_index) || 0) - (Number(b.z_index) || 0));
+  sorted.forEach((layer, i) => {
+    const z = Number.isInteger(layer.z_index) ? layer.z_index : i;
+    const base = `-layer-${String(z).padStart(2, "0")}-${layerSlug(layer.id || layer.name, String(i + 1))}`;
+    let name = base;
+    for (let n = 2; used.has(name); n++) name = `${base}-${n}`;
+    used.add(name);
+    if (!found.has(layer.url)) found.set(layer.url, name);
+  });
+  return found;
+}
+
+// Assembles a layered Photoshop PSD locally from downloaded decomposeLayers
+// layer images (front to back by z_index), so CLI users get the PSD alongside
+// the PNG zip and Spine zip without an extra server upload or download.
+function buildDecomposePsd(
+  ctx: Ctx,
+  result: any,
+  downloaded: SavedFile[],
+  dir: string,
+  prefix: string,
+  earlier?: Earlier
+): SavedFile | undefined {
+  if (!isDecomposeResult(result)) return undefined;
+  const before = earlier?.(prefix, ".psd");
+  if (before?.exists) {
+    ctx.log(`Already saved ${before.path}`);
+    return { url: "(psd)", path: before.path, reused: true };
+  }
+  const sorted = [...result.layers].sort((a, b) => (Number(a.z_index) || 0) - (Number(b.z_index) || 0));
+  const psdLayers: PsdLayer[] = [];
+  for (const [i, layer] of sorted.entries()) {
+    // Prefer a PNG twin if present, otherwise the WebP (loadImage reads both).
+    const file =
+      downloaded.find(f => f.url === layer.url && /\.png$/i.test(f.path)) ||
+      downloaded.find(f => f.url === layer.url);
+    if (!file) return undefined;
+    const img = loadImage(file.path);
+    if (!img) {
+      ctx.log(`Could not assemble PSD: could not decode layer ${file.path}`);
+      return undefined;
+    }
+    psdLayers.push({ name: String(layer.name || layer.id || `Layer ${i + 1}`), image: img });
+  }
+  if (!psdLayers.length) return undefined;
+  try {
+    const psd = encodePsd(psdLayers);
+    const target = before ? before.path : freePath(dir, prefix, ".psd");
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, psd);
+    ctx.log(`Saved ${target}`);
+    return { url: "(psd)", path: target };
+  } catch (err) {
+    ctx.log(`Could not assemble PSD: ${(err as Error).message}`);
+    return undefined;
+  }
 }
 
 // A result's own URL fields (spritesheet_url, video_url...), for the asset log.

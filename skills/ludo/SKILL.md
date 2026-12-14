@@ -126,6 +126,9 @@ Use them instead of writing your own image or audio script:
   `image palette` lists or saves colours; `image recolor --palette <file|hexes> | --swap A --to B`
   changes them. `image tiles <tileset> --size 16x16` cuts tiles or writes Tiled/Godot/Unity
   tileset files; `image repeat <tile>` checks a tile is seamless. `image convert --to webp`.
+  `image psd <images-or-dir...>` stacks layer images (front to back, or a Ludo `layers.json` folder)
+  into one layered Photoshop PSD (`ludo image decompose-layers` also writes a `.psd` automatically
+  alongside `-layers.zip` and, for rigged characters, `-spine.zip`).
 - Audio: `audio info <sound>` gives length, loudness (LUFS), true peak, silence at the ends and
   whether it clicks when looped (music: the tempo, and its double or half); `audio trim` cuts that
   silence (Ludo's sounds come trimmed), `audio convert --to ogg|mp3|flac|wav` (OGG for Godot and
@@ -153,6 +156,7 @@ When the JSON has a `hint`, mention it to the user once if it fits.
 ludo image create --prompt "a knight with a red cape, side view" --image-type sprite --out assets/sprites
 ludo sprite animate --initial-image assets/sprites/knight.png --motion-prompt "walk cycle" --out assets/anim
 ludo image remove-background --image photo.jpg
+ludo image decompose-layers --image assets/sprites/knight.png --mode rigging --name knight
 ludo audio sound-effect --description "coin pickup chime"
 ludo toolbox sprite slice assets/anim/knight-walk.png --out assets/frames
 ```

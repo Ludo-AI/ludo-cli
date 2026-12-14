@@ -1162,6 +1162,19 @@ test("image convert: to lossless WebP and back gives the same pixels; the WebP s
   assert.ok(canonical(raw.subarray(raw.length - img.rgba.length)).equals(canonical(img.rgba)), "dwebp reads the same pixels");
 });
 
+test("image convert refuses a WebP over 16384 pixels a side before writing anything (LUDO-CLI-K)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ludo-convert-wide-"));
+  const file = path.join(dir, "strip.png");
+  fs.writeFileSync(file, encodePng({ width: 16385, height: 2, rgba: Buffer.alloc(16385 * 2 * 4, 0x80) }));
+  const out = path.join(dir, "out");
+  const refused = await run(["toolbox", "image", "convert", file, "--to", "webp", "--out", out]);
+  assert.equal(refused.code, EXIT.BAD_INPUT, refused.stderr);
+  assert.match(refused.stderr, /16385x2: a WebP is at most 16384 pixels a side/);
+  assert.match(refused.stderr, /--to png/);
+  assert.ok(!fs.existsSync(out) || fs.readdirSync(out).length === 0, "nothing written");
+  assert.equal((await run(["toolbox", "image", "convert", file, "--to", "png", "--out", out])).code, EXIT.OK);
+});
+
 // ---- Engine exports ----
 
 test("a TexturePacker atlas has frames keyed in playing order, animations and frameTags", () => {
