@@ -134,9 +134,16 @@ export function defaultsFor(project: Project | undefined, group: string, name: s
   return { ...(d[`${group} ${name}`] || {}), ...(d[operationId] || {}) };
 }
 
-// Where per-project state (the spend tally) lives, created on demand.
+// Where per-project state (the spend tally) lives. Readers take the path as
+// it is: a folder that is not there means no state yet, and creating it to
+// read could fail (LUDO-CLI-M: `ludo spend` crashed with ENOENT on Windows).
+export function statePath(project: Project | undefined, fallback: string): string {
+  return project ? path.join(project.root, STATE_DIR) : fallback;
+}
+
+// The same folder for a writer, created on demand.
 export function stateDir(project: Project | undefined, fallback: string): string {
-  const dir = project ? path.join(project.root, STATE_DIR) : fallback;
+  const dir = statePath(project, fallback);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

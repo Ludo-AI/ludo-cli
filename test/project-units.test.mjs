@@ -6,7 +6,7 @@ import { buildCommands } from "../dist/commands.js";
 import { estimatePrice, modelLabels, parseModelRates } from "../dist/pricing.js";
 import { compareVersions, decodeNotice, pendingLines } from "../dist/notices.js";
 import { autoUpdateEnabled, globalNodeModules, updateDue } from "../dist/auto-update.js";
-import { recordEstimate, recordFinal, totalOf } from "../dist/budget.js";
+import { readSpend, recordEstimate, recordFinal, resetSpend, spendFile, totalOf } from "../dist/budget.js";
 import { validateConfig } from "../dist/project.js";
 import { upsertSection } from "../dist/workspace.js";
 import { parsePick } from "../dist/generate.js";
@@ -217,6 +217,27 @@ test("an unwritable spend ledger warns once instead of failing the command", t =
   assert.doesNotThrow(() => recordEstimate(project, "job-1", 2));
   assert.doesNotThrow(() => recordFinal(project, { id: "job-1", status: "succeeded", credits_charged: 1.5 }));
   assert.equal(written.filter(m => m.includes("could not record spending")).length, 1);
+});
+
+// LUDO-CLI-M: `ludo spend` created the state folder just to read the ledger,
+// and crashed with ENOENT when it could not (Windows, 0.4.4).
+test("reading the spend ledger creates nothing and needs no folder", () => {
+  const root = path.join(os.tmpdir(), `ludo-missing-${process.pid}-${Date.now()}`, "nested");
+  const project = { root, file: path.join(root, ".ludo.json"), config: {} };
+  assert.equal(readSpend(project).spent, 0);
+  assert.ok(spendFile(project).endsWith("spend.jsonl"));
+  assert.equal(fs.existsSync(root), false);
+});
+
+test("a spend reset that cannot write is a CLI error naming the file", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ludo-ro-"));
+  fs.chmodSync(root, 0o500);
+  t.after(() => {
+    fs.chmodSync(root, 0o700);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const project = { root, file: path.join(root, ".ludo.json"), config: {} };
+  assert.throws(() => resetSpend(project), err => err.exitCode === 1 && /Could not reset the spending tally/.test(err.message));
 });
 
 test("config validation names unknown fields and bad values", () => {

@@ -3,7 +3,7 @@ import path from "node:path";
 import { cacheDir } from "./config.js";
 import { CliError, EXIT } from "./errors.js";
 import { formatCredits, type Price } from "./pricing.js";
-import { stateDir, type Project } from "./project.js";
+import { stateDir, statePath, type Project } from "./project.js";
 
 // The spending guard. Two limits, checked before anything is submitted:
 //
@@ -43,7 +43,13 @@ interface LedgerLine {
   at: string;
 }
 
+// Where the ledger is. Reading it creates nothing; writers use
+// writableSpendFile, which makes the folder first.
 export function spendFile(project: Project | undefined): string {
+  return path.join(statePath(project, cacheDir()), "spend.jsonl");
+}
+
+function writableSpendFile(project: Project | undefined): string {
   return path.join(stateDir(project, cacheDir()), "spend.jsonl");
 }
 
@@ -54,7 +60,7 @@ let warnedUnwritable = false;
 
 function append(project: Project | undefined, line: LedgerLine) {
   try {
-    fs.appendFileSync(spendFile(project), JSON.stringify(line) + "\n");
+    fs.appendFileSync(writableSpendFile(project), JSON.stringify(line) + "\n");
   } catch (err) {
     if (warnedUnwritable) return;
     warnedUnwritable = true;
@@ -114,7 +120,12 @@ export function readSpend(project: Project | undefined): Spend {
 
 export function resetSpend(project: Project | undefined): Spend {
   const at = new Date().toISOString();
-  fs.writeFileSync(spendFile(project), JSON.stringify({ kind: "reset", at }) + "\n");
+  try {
+    fs.writeFileSync(writableSpendFile(project), JSON.stringify({ kind: "reset", at }) + "\n");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code || (err as Error)?.message;
+    throw new CliError(`Could not reset the spending tally (${code}): ${spendFile(project)} cannot be written.`, EXIT.ERROR);
+  }
   return { spent: 0, jobs: 0, since: at };
 }
 
