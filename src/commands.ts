@@ -92,7 +92,7 @@ const GROUP_NOUNS: Record<string, string[]> = {
 export const GROUP_INFO: Record<string, string> = {
   image: "Generate, edit and process images",
   sprite: "Animate sprites, poses, rotations and spritesheets",
-  video: "Generate, edit and upscale videos",
+  video: "Generate, edit, extend and upscale videos, video from a sound, transparent backgrounds",
   model: "Image to 3D, rigging and 3D animation",
   audio: "Sound effects, music, ambiance, voices and speech",
   jobs: "Follow, list and cancel generation jobs",
