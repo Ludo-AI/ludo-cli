@@ -73,9 +73,13 @@ async function login(ctx: Ctx, parsed: Parsed, words: string[]): Promise<number>
     writeConfig(rest);
   };
   const continuing = flagSet(parsed, "--continue");
-  if (!parsed.globals.wait && !continuing && !parsed.globals.apiKey && !words[0] && !flagSet(parsed, "--with-key")) {
+  // Agents buffer stdout/stderr until a tool call returns, so blocking on a
+  // browser approval leaves the user with no link until the code expires.
+  // Default agents to --no-wait unless they explicitly ask for --wait.
+  const noWait = !parsed.globals.wait || (isAgent() && !flagSet(parsed, "--wait"));
+  if (noWait && !continuing && !parsed.globals.apiKey && !words[0] && !flagSet(parsed, "--with-key")) {
     const started = await startLogin(apiUrl);
-    const expiresIn = started.expires_in || 600;
+    const expiresIn = started.expires_in || 1800;
     writeConfig({
       ...readConfig(),
       // api_url always: --continue must poll the server that issued the code.
@@ -256,8 +260,9 @@ async function signup(ctx: Ctx, parsed: Parsed): Promise<number> {
       api_url: apiUrl
     };
     writeConfig({ ...readConfig(), pending_signup: pending });
-    showCheckout(started, { log, openBrowser: parsed.globals.wait && !flagSet(parsed, "--no-browser") && canOpenBrowser() });
-    if (!parsed.globals.wait) {
+    const noWait = !parsed.globals.wait || (isAgent() && !flagSet(parsed, "--wait"));
+    showCheckout(started, { log, openBrowser: !noWait && !flagSet(parsed, "--no-browser") && canOpenBrowser() });
+    if (noWait) {
       if (ctx.jsonOut) {
         printJson({ ok: true, status: "pending", checkout_url: started.checkout_url, email: started.email, plan: started.plan, expires_in: started.expires_in }, false);
       } else if (!process.stdout.isTTY) {
@@ -550,9 +555,10 @@ async function topup(ctx: Ctx, parsed: Parsed): Promise<number> {
     api_url: resolveApiUrl(parsed.globals.apiUrl)
   };
   writeConfig({ ...readConfig(), pending_topup: pending });
-  const open = parsed.globals.wait && !flagSet(parsed, "--no-browser") && canOpenBrowser() && openBrowser(started.checkout_url);
+  const noWait = !parsed.globals.wait || (isAgent() && !flagSet(parsed, "--wait"));
+  const open = !noWait && !flagSet(parsed, "--no-browser") && canOpenBrowser() && openBrowser(started.checkout_url);
   log(`${started.credits} credits for ${money(started.amount, started.currency)}. ${open ? "Opened the payment page" : "Pay here"}: ${started.checkout_url}`);
-  if (!parsed.globals.wait) {
+  if (noWait) {
     if (ctx.jsonOut) printJson({ ok: true, status: "open", ...started }, false);
     else if (!process.stdout.isTTY) process.stdout.write(`${started.checkout_url}\n`);
     log("When it is paid, `ludo topup --continue` confirms the credits are in.");

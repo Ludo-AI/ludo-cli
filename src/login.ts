@@ -166,7 +166,7 @@ export async function browserLogin(apiUrl: string, opts: { log: (msg: string) =>
     opts.log("Waiting for you to approve…");
   }
   opts.log("No Ludo account yet? You can sign up on that page.");
-  return waitForLogin(apiUrl, started.device_code, Date.now() + (started.expires_in || 600) * 1000, started.interval);
+  return waitForLogin(apiUrl, started.device_code, Date.now() + (started.expires_in || 1800) * 1000, started.interval);
 }
 
 // "1,840.5"

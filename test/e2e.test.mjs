@@ -382,6 +382,12 @@ function run(args, extraEnv = {}, cwd = fs.mkdtempSync(path.join(os.tmpdir(), "l
         // The suite may itself run under a coding agent; the CLI must not see that.
         CLAUDECODE: "",
         CLAUDE_CODE_ENTRYPOINT: "",
+        CODEX_SANDBOX: "",
+        CODEX_CI: "",
+        CURSOR_AGENT: "",
+        GEMINI_CLI: "",
+        AIDER_MODEL: "",
+        AGENT: "",
         ...extraEnv
       }
     });
@@ -1122,6 +1128,35 @@ test("login --no-wait prints the link and returns; --continue saves the key once
   assert.equal(configOf(done.cwd).api_key, "ludo_minted");
   assert.equal(configOf(done.cwd).key_source, "login");
   assert.equal(configOf(done.cwd).pending_login, undefined);
+});
+
+test("bare login, signup and topup default to --no-wait under a coding agent, unless --wait is passed", async () => {
+  loginOutcome = "approved";
+  const agentLogin = await run(["login", "--json"], { LUDO_API_KEY: "", CLAUDECODE: "1" });
+  assert.equal(agentLogin.code, 0, agentLogin.stderr);
+  const loginOut = JSON.parse(agentLogin.stdout);
+  assert.deepEqual([loginOut.status, loginOut.url, loginOut.next], ["pending", "http://web.test/cli?code=WDJB-MJHT", "ludo login --continue"]);
+  assert.equal(configOf(agentLogin.cwd).api_key, undefined);
+  assert.ok(configOf(agentLogin.cwd).pending_login?.device_code);
+
+  // Explicit --wait still blocks and completes under an agent.
+  const waited = await run(["login", "--wait", "--json"], { LUDO_API_KEY: "", CLAUDECODE: "1" });
+  assert.equal(waited.code, 0, waited.stderr);
+  assert.equal(configOf(waited.cwd).api_key, "ludo_minted");
+
+  // Bare signup under an agent returns the checkout link instead of blocking.
+  const agentSignup = await run(["signup", "--email", "agent@example.test", "--plan", "pro", "--json"], { LUDO_API_KEY: "", CODEX_SANDBOX: "1" });
+  assert.equal(agentSignup.code, 0, agentSignup.stderr);
+  const signupOut = JSON.parse(agentSignup.stdout);
+  assert.equal(signupOut.status, "pending");
+  assert.ok(signupOut.checkout_url);
+
+  // Bare topup under an agent returns the payment link instead of blocking.
+  const agentTopup = await run(["topup", "--credits", "1000", "--json"], { CURSOR_AGENT: "1" });
+  assert.equal(agentTopup.code, 0, agentTopup.stderr);
+  const topupOut = JSON.parse(agentTopup.stdout);
+  assert.equal(topupOut.status, "open");
+  assert.ok(topupOut.checkout_url);
 });
 
 test("login --continue with no login waiting is a usage error", async () => {
