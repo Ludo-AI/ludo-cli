@@ -378,7 +378,7 @@ save a key with `ludo login --with-key` (it reads the key from a prompt or stdin
 
 A coding agent logs in in two steps, because you see nothing of a command it runs until the command
 ends: `ludo login --no-wait` prints the link and code and returns, and after you approve it,
-`ludo login --continue` saves the key. The code works for 10 minutes.
+`ludo login --continue` saves the key. The code works for 30 minutes.
 
 ## Signing up from the terminal
 
