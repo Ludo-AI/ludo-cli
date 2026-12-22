@@ -490,7 +490,7 @@ To turn both off, set `LUDO_TELEMETRY=0` (or the standard `DO_NOT_TRACK=1`).
   project's `.claude/skills` with `--project`, to share it through the repository). After an
   update the CLI rewrites the personal copy itself, and says when a project's copy is behind. It is also
   available as a plugin: `/plugin marketplace add Ludo-AI/ludo-cli`, then `/plugin install ludo@ludo`.
-- Codex, Cursor, Gemini CLI, GitHub Copilot and other agents that read skills:
+- Codex, Cursor, Antigravity, Gemini CLI, OpenCode, GitHub Copilot and other agents that read skills:
   `npx skills add Ludo-AI/ludo-cli` installs the same skill for the agents it finds.
 - Gemini CLI: `gemini extensions install https://github.com/Ludo-AI/ludo-cli`.
 - Anything else: point it at `ludo agent-help`, or copy
