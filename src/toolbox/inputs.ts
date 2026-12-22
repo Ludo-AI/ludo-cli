@@ -40,6 +40,10 @@ const exists = (p: string) => {
 const MAGIC = /[*?]/;
 
 // A pattern, unless a file is really called that (allowed outside Windows).
+// Several file names quoted into one argument ("a.png b.png"). Systems differ on
+// a missing one: macOS and Linux may call it too long, Windows just not found.
+export const isQuotedList = (arg: string) => /\.(png|webp|gif|jpe?g)[\s,]+\S.*\.(png|webp|gif|jpe?g)\s*$/is.test(arg);
+
 export const isPattern = (arg: string) => MAGIC.test(arg) && !exists(arg);
 
 const segment = (s: string) => new RegExp(`^${s.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, process.platform === "win32" ? "i" : "");

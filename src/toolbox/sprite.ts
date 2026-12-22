@@ -16,6 +16,7 @@ import { MAX_TOOLBOX_PIXELS } from "../tty/png.js";
 import { hint, playHint, TOOLS, type ToolCall } from "./registry.js";
 // Used when a tool runs, never as the modules load: the two import each other.
 import { metricsOrFail, pivotChoice, sheetFrames } from "./sprite-analysis.js";
+import { isQuotedList } from "./inputs.js";
 
 // A sheet's grid: --grid, else its Ludo stamp (or a GIF's frames), else detected.
 // A detection that is not sure refuses (exit code 12) with its best guess.
@@ -67,9 +68,10 @@ export function frameFiles(args: string[]): string[] {
     let stat: fs.Stats | undefined;
     try {
       stat = fs.statSync(arg, { throwIfNoEntry: false });
+      if (!stat && isQuotedList(arg)) throw new Error("a quoted list");
     } catch {
-      // ENAMETOOLONG and the like: not a path at all, usually several file
-      // names quoted into one argument.
+      // ENAMETOOLONG and the like, or not found: not a path at all, usually
+      // several file names quoted into one argument.
       const first = arg.trim().split(/\s+/)[0].slice(0, 60);
       throw new CliError(`Not a file or folder name: "${first}..."${/\s/.test(arg.trim()) ? ". Pass each frame as its own argument, not one quoted list" : ""}`, EXIT.USAGE);
     }

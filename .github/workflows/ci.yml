@@ -9,6 +9,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         node: [20, 22, 24]
     steps:
@@ -32,6 +33,7 @@ jobs:
   # differ.
   toolbox:
     strategy:
+      fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -43,7 +45,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: node --test --import ./test/isolate.mjs test/png.test.mjs test/gif.test.mjs test/webp.test.mjs test/pack.test.mjs test/sequence.test.mjs test/align.test.mjs test/web-math/exportPackMath.test.mjs test/web-math/exportSequenceMath.test.mjs test/toolbox.test.mjs test/unity.test.mjs test/tiles.test.mjs test/model.test.mjs test/video.test.mjs test/audio.test.mjs test/mp3.test.mjs test/preview.test.mjs test/sprite-analysis.test.mjs test/asset.test.mjs
+      - run: node --test --import ./test/isolate.mjs test/png.test.mjs test/gif.test.mjs test/webp.test.mjs test/pack.test.mjs test/sequence.test.mjs test/align.test.mjs test/web-math/exportPackMath.test.mjs test/web-math/exportSequenceMath.test.mjs test/toolbox.test.mjs test/unity.test.mjs test/tiles.test.mjs test/model.test.mjs test/video.test.mjs test/audio.test.mjs test/mp3.test.mjs test/preview.test.mjs test/sprite-analysis.test.mjs test/asset.test.mjs test/many-files.test.mjs
 
   # TexturePacker JSON atlases loaded in real Phaser 3, Phaser 4 and PixiJS 8
   # (dev dependencies) in headless Chromium.

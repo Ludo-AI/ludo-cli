@@ -152,14 +152,19 @@ test("where ludo can't update itself, an agent sees the update notice on every r
   // This checkout is not a global npm install, so it can't update itself.
   headers.latest = "9.0.0";
   const cwd = tmp();
-  const first = await run(["audio", "sound-effect", "--description", "boom"], { cwd });
+  // On CI the line shows once a day instead, and this suite runs on CI.
+  const env = { CI: "" };
+  const first = await run(["audio", "sound-effect", "--description", "boom"], { cwd, env });
   assert.equal(first.code, 0, first.stderr);
   assert.match(first.stderr, new RegExp(`Update available: ludo ${esc(VERSION)} → 9\\.0\\.0`));
   assert.doesNotMatch(first.stdout, /Update available/);
-  const second = await run(["audio", "sound-effect", "--description", "boom"], { cwd });
+  const second = await run(["audio", "sound-effect", "--description", "boom"], { cwd, env });
   assert.match(second.stderr, /Update available/);
-  const quiet = await run(["audio", "sound-effect", "--description", "boom", "--quiet"]);
+  const quiet = await run(["audio", "sound-effect", "--description", "boom", "--quiet"], { env });
   assert.doesNotMatch(quiet.stderr, /Update available/);
+  const ci = { cwd: tmp(), env: { CI: "true" } };
+  assert.match((await run(["audio", "sound-effect", "--description", "boom"], ci)).stderr, /Update available/);
+  assert.doesNotMatch((await run(["audio", "sound-effect", "--description", "boom"], ci)).stderr, /Update available/);
   reset();
 });
 

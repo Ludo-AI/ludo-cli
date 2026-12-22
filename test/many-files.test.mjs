@@ -466,3 +466,14 @@ test("several models are one picture; one that cannot be drawn is named, not the
   const info = await run(dir, ["model", "info", "a.glb", "b.glb"]);
   assert.deepEqual(info.json.results.map(x => x.triangles), [12, 12]);
 });
+
+test("a short list of names in one quoted argument is told apart from a missing file with spaces in its name", async () => {
+  const dir = tmp();
+  for (const [tool, word] of [[["sprite", "join"], "frame"], [["image", "contact"], "image"]]) {
+    const list = await run(dir, [...tool, "a.png b.png"]);
+    assert.equal(list.code, EXIT.USAGE);
+    assert.match(list.stderr, new RegExp(`each ${word} as its own argument`));
+    const one = await run(dir, [...tool, "my walk.png"]);
+    assert.match(one.stderr, /File not found: my walk\.png/);
+  }
+});

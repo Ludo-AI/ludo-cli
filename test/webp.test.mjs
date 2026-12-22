@@ -271,9 +271,35 @@ test("files the encoder writes decode exactly in dwebp, Pillow, ffmpeg and Image
     fs.writeFileSync(file, buf);
     assert.match(out("webpinfo", [file]), /No error detected/, `${name}: webpinfo`);
     assert.deepEqual(canonical(decodeWebp(buf).frames[0].rgba), Buffer.from(img.rgba), `${name}: our decoder`);
-    for (const o of list) assert.deepEqual(canonical(o.decode(file)), Buffer.from(img.rgba), `${name} in ${o.name}`);
+    for (const o of list) {
+      let got;
+      try {
+        got = o.decode(file);
+      } catch (err) {
+        // ffmpeg 8.0.1 (Ubuntu's) refuses large pictures of random colours
+        // whoever wrote them: excused only when it refuses cwebp's file too.
+        if (o.name !== "ffmpeg" || !ffmpegRefusesCwebp(file)) throw err;
+        t.diagnostic(`${name}: this ffmpeg refuses cwebp's file of the same picture too, not compared`);
+        continue;
+      }
+      assert.deepEqual(canonical(got), Buffer.from(img.rgba), `${name} in ${o.name}`);
+    }
   }
 });
+
+function ffmpegRefusesCwebp(file) {
+  if (!CWEBP) return false;
+  const png = `${file}.png`;
+  const again = `${file}.cwebp.webp`;
+  execFileSync("dwebp", ["-quiet", file, "-o", png]);
+  execFileSync("cwebp", ["-quiet", "-lossless", "-exact", png, "-o", again]);
+  try {
+    execFileSync("ffmpeg", ["-v", "error", "-i", again, "-f", "null", "-"], { stdio: "ignore" });
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 // At most 512x384 of the top left, to keep cwebp -z 9 quick.
 function corner(img) {

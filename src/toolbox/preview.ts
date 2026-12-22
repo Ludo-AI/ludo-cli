@@ -9,6 +9,7 @@ import { natural } from "./sprite.js";
 import { canvas, checkerboard, drawImage, fitText, scaled, text, textHeight, textWidth, type Rgba } from "./draw.js";
 import { GLYPHS } from "./font.js";
 import { hint, TOOLS, type ToolCall } from "./registry.js";
+import { isQuotedList } from "./inputs.js";
 
 // `ludo toolbox image contact`: one labelled PNG of several images, for an
 // agent that can read one picture more easily than a folder. It draws a
@@ -42,9 +43,10 @@ function imageFiles(args: string[]): string[] {
     let stat: fs.Stats | undefined;
     try {
       stat = fs.statSync(arg, { throwIfNoEntry: false });
+      if (!stat && isQuotedList(arg)) throw new Error("a quoted list");
     } catch {
-      // ENAMETOOLONG and the like: not a path at all, usually several file
-      // names quoted into one argument.
+      // ENAMETOOLONG and the like, or not found: not a path at all, usually
+      // several file names quoted into one argument.
       const first = arg.trim().split(/\s+/)[0].slice(0, 60);
       throw usage(`Not a file or folder name: "${first}..."${/\s/.test(arg.trim()) ? ". Pass each image as its own argument, not one quoted list" : ""}`);
     }
