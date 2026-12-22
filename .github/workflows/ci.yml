@@ -44,8 +44,63 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # The video tools and most sound conversions go through ffmpeg.
+      - name: Install ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg --no-progress -y
+      - name: Install ffmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install --quiet ffmpeg
+      - run: ffmpeg -version
       - run: npm run build
       - run: node --test --import ./test/isolate.mjs test/png.test.mjs test/gif.test.mjs test/webp.test.mjs test/pack.test.mjs test/sequence.test.mjs test/align.test.mjs test/web-math/exportPackMath.test.mjs test/web-math/exportSequenceMath.test.mjs test/toolbox.test.mjs test/unity.test.mjs test/tiles.test.mjs test/model.test.mjs test/video.test.mjs test/audio.test.mjs test/mp3.test.mjs test/preview.test.mjs test/sprite-analysis.test.mjs test/asset.test.mjs test/many-files.test.mjs
+
+  # The package as npm installs it, with commands typed in each Windows shell:
+  # none of them expands "*.png", and each quotes its own way.
+  windows-shells:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: choco install ffmpeg --no-progress -y
+      - name: Pack, install globally, make the files
+        shell: bash
+        run: |
+          npm pack --ignore-scripts
+          npm install -g ./ludoai-cli-*.tgz
+          node test/windows-shells.mjs make "$RUNNER_TEMP/my game"
+      - name: Command Prompt
+        shell: cmd
+        working-directory: ${{ runner.temp }}/my game
+        run: |
+          call ludo toolbox image info *.png --json > cmd-1.json || exit /b 1
+          call ludo toolbox image info "art\*.png" --json > cmd-2.json || exit /b 1
+          call ludo toolbox audio info sfx --json > cmd-3.json || exit /b 1
+          call ludo toolbox sprite from-video clip.mp4 --frames 4 --out cmd-out --json > cmd-4.json || exit /b 1
+          call ludo toolbox sprite video walk.png --grid 4x1 --fps 8 --to webm --out cmd-out --json > cmd-5.json || exit /b 1
+      - name: PowerShell 7
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/my game
+        run: &typed |
+          $s = "ps$($PSVersionTable.PSVersion.Major)"
+          function check { if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          ludo toolbox image info *.png --json | Out-File -Encoding utf8 "$s-1.json"; check
+          ludo toolbox image info "art\*.png" --json | Out-File -Encoding utf8 "$s-2.json"; check
+          ludo toolbox audio info sfx --json | Out-File -Encoding utf8 "$s-3.json"; check
+          ludo toolbox sprite from-video clip.mp4 --frames 4 --out "$s-out" --json | Out-File -Encoding utf8 "$s-4.json"; check
+          ludo toolbox sprite video walk.png --grid 4x1 --fps 8 --to webm --out "$s-out" --json | Out-File -Encoding utf8 "$s-5.json"; check
+      - name: Windows PowerShell 5.1
+        shell: powershell
+        working-directory: ${{ runner.temp }}/my game
+        run: *typed
+      - name: Every shell gave the right answers
+        shell: bash
+        run: node test/windows-shells.mjs check "$RUNNER_TEMP/my game" cmd ps7 ps5
 
   # TexturePacker JSON atlases loaded in real Phaser 3, Phaser 4 and PixiJS 8
   # (dev dependencies) in headless Chromium.
