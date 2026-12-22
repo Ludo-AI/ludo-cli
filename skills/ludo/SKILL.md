@@ -108,22 +108,29 @@ clip made for another model is refused.
 ## Free tools: `ludo toolbox`
 
 Free and offline, with no account and no login. `ludo toolbox` lists every tool and each has `--help`.
-Use them instead of writing your own image or audio script:
+Use them instead of writing your own image or audio script.
+**Many files: one run, not a loop.** Pass several paths, a folder, or a quoted pattern
+(`ludo toolbox audio info "sfx/*.wav"`, `ludo toolbox image scale icons --to 64x64`): the answers come as
+one list, `{ count, failed, results: [{ file, ... }] }`, and a file that fails does not stop the rest.
 - Sheets: `ludo toolbox sprite slice <sheet>` cuts one into frames, `sprite join <frames...>` puts
-  frames back, `sprite frames <sheet> --drop 7 --hold 4x3` edits frames, `sprite loop <sheet>`
+  frames back (or takes a GIF's), `sprite frames <sheet> --drop 7 --hold 4x3` edits frames, `sprite loop <sheet>`
   scores the loop (0 to 1, close to the API's loop_score: under 0.7 the seam shows), `sprite loop <take1> <take2>...`
   ranks several takes of one animation (after `--n 4`, keep the best; a bad loop on a Ludo
   sheet: `ludo sprite edit --edit-mode fix_loop`), `sprite gif <sheet>` makes a GIF,
   `sprite pack <sheets...>` brings a character's animations to one size and ground line
-  (`--manifest` re-runs its `pack.json`), and `sprite sequence <sheets...>` chains animations so
+  (`--manifest` re-runs its `pack.json`; `--engine godot --pivot feet` writes one SpriteFrames of
+  every move and a scene, standing on one point), and `sprite sequence <sheets...>` chains animations so
   each continues from the one before (check the transitions it reports). A GIF or animated WebP
   reads as a sheet.
 - Video (needs ffmpeg): `sprite from-video <clip>` turns a clip into a sheet; `sprite video <sheet>
   --format webm|mov|mp4` goes the other way. A sheet holds 64 megapixels: for a clip of more than
-  a second or two pass `--duration`/`--fps`/`--width`, or the frames are shrunk to fit. If ffmpeg
+  a second or two pass `--duration`/`--fps`/`--width`, or `--frames 16` for that many
+  spread over it, or the frames are shrunk to fit. If ffmpeg
   is installed but not found, set `LUDO_FFMPEG` to its path.
-- Images, per frame on a sheet: `image trim|pad|extrude|scale|flip|rotate|outline|shadow`.
-  `image palette` lists or saves colours; `image recolor --palette <file|hexes> | --swap A --to B`
+- Images: `image info <image>` gives format, size, transparency, the art's box, colours, art pixel
+  size and grid. Per frame on a sheet: `image trim|pad|extrude|crop|scale|flip|rotate|outline|shadow`
+  (`scale --by 4` or `--to 64x64`; `crop --rect x,y,w,h`). `image palette <images...>` lists or saves
+  colours (`--colors 32` makes one palette for a set); `image recolor --palette <file|hexes> | --swap A --to B`
   changes them. `image tiles <tileset> --size 16x16` cuts tiles or writes Tiled/Godot/Unity
   tileset files; `image repeat <tile>` checks a tile is seamless. `image convert --to webp`.
   `image psd <images-or-dir...>` stacks layer images (front to back, or a Ludo `layers.json` folder)
@@ -136,6 +143,8 @@ Use them instead of writing your own image or audio script:
 - 3D: `ludo toolbox model info <model.glb>` says what a model holds (triangles, size, textures,
   rig, animations) before you rig or animate it; for a rigged one, which way it faces, and per
   clip whether it returns to its first pose (a still, a seam) and a walk's speed.
+  `model contact <models...>` draws one from six sides, or many in one picture: look at it to check
+  a model you made (`--views front,back`).
 - Setting a character up: `sprite metrics <sheet>` gives bounds, the ground line and a pivot
   between the feet (`--overlay` draws it to check); `sprite collide <sheet>` gives a body box and
   capsule per engine (Phaser Arcade included); `sprite compare <sheets...>` gives one pixels per

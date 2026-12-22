@@ -196,13 +196,13 @@ test("a toolbox name that does not exist is reported, unless it is not shaped li
   assert.equal(triedName(["sprite", "a knight walking"]), undefined);
   const env = { LUDO_TELEMETRY: "", DO_NOT_TRACK: "", LUDO_API_URL: `http://127.0.0.1:${collector.address().port}` };
   const from = events.length;
-  assert.equal((await run(["toolbox", "sprite", "resize", "a.png"], env)).code, EXIT.USAGE);
+  assert.equal((await run(["toolbox", "sprite", "sharpen", "a.png"], env)).code, EXIT.USAGE);
   assert.equal((await run(["toolbox", "sprites", "slice"], env)).code, EXIT.USAGE);
   assert.equal((await run(["toolbox", "sprite", "My Hero.png"], env)).code, EXIT.USAGE);
   assert.deepEqual(
     events.slice(from).map(e => [e.command, e.props.tried]),
     [
-      ["toolbox", "toolbox sprite resize"],
+      ["toolbox", "toolbox sprite sharpen"],
       ["toolbox", "toolbox sprites"],
       ["toolbox", undefined]
     ]

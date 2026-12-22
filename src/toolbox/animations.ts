@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { readGrid } from "../tty/preview.js";
+import { CONFIDENT, guessGrid } from "./grid.js";
 import path from "node:path";
 import { CliError, EXIT } from "../errors.js";
 import type { Image } from "../tty/png.js";
@@ -44,6 +46,23 @@ export const folderName = (name: string, fallback: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "") || fallback;
+
+/** A folder of sheets is those animations; any other folder is one animation's frames. */
+export function expandSheets(inputs: string[]): string[] {
+  return inputs.flatMap(input => {
+    if (!fs.statSync(input, { throwIfNoEntry: false })?.isDirectory()) return [input];
+    const files = frameFiles([input]);
+    // By the stamp, else by a grid it is sure of. A character has tens of
+    // animations at most; a folder of more is frames.
+    const isSheet = (f: string) => {
+      const stamp = readGrid(fs.readFileSync(f));
+      if (stamp) return (stamp.frames ?? 1) > 1;
+      const guess = guessGrid(loadImageFile(f).image);
+      return !!guess && guess.confidence >= CONFIDENT && guess.cols * guess.rows > 1;
+    };
+    return files.length <= 40 && files.every(isSheet) ? files : [input];
+  });
+}
 
 function loadAnimation(input: string, grid?: { cols: number; rows: number; frames?: number }, gridFlag = "--grid"): Animation {
   const stat = fs.statSync(input, { throwIfNoEntry: false });

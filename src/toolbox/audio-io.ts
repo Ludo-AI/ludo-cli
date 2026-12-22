@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CliError, EXIT } from "../errors.js";
+import { because, CliError, EXIT } from "../errors.js";
 import { noteInput } from "../telemetry.js";
 import { decodeWav, encodeWav, isWav, WavError, type Audio } from "./wav.js";
 import { decodeMp3, isMp3, Mp3Error } from "./mp3.js";
@@ -48,7 +48,7 @@ export function loadAudioFile(file: string): LoadedAudio {
       if (err.code === "TOO_LARGE") throw tooLong(file, Number(/^(\d+)/.exec(err.message)?.[1] ?? 0));
       // ADPCM, A-law and the like: ffmpeg reads those.
       if (err.code === "UNSUPPORTED" && haveFfmpeg()) return loadWithFfmpeg(file);
-      throw new CliError(`Cannot read ${file}: ${err.message}`, EXIT.BAD_INPUT, err.code === "UNSUPPORTED" ? `Convert it to 16-bit PCM WAV first, or install ffmpeg, which reads it (${FFMPEG_INSTALL}).` : undefined);
+      throw because("unreadable", new CliError(`Cannot read ${file}: ${err.message}`, EXIT.BAD_INPUT, err.code === "UNSUPPORTED" ? `Convert it to 16-bit PCM WAV first, or install ffmpeg, which reads it (${FFMPEG_INSTALL}).` : undefined));
     }
   }
   // An MP3 that starts with junk is not isMp3, but its extension says to try.
@@ -61,7 +61,7 @@ export function loadAudioFile(file: string): LoadedAudio {
     } catch (err) {
       if (!(err instanceof Mp3Error)) throw err;
       if (err.code === "TOO_LARGE") throw tooLong(file);
-      if (err.code !== "NOT_MP3" || !haveFfmpeg()) throw new CliError(`Cannot read ${file}: ${err.message}`, EXIT.BAD_INPUT);
+      if (err.code !== "NOT_MP3" || !haveFfmpeg()) throw because("unreadable", new CliError(`Cannot read ${file}: ${err.message}`, EXIT.BAD_INPUT));
     }
   }
   needFfmpeg("Reading this sound", "convert it to WAV or MP3 first (the toolbox reads those itself)");
@@ -80,12 +80,12 @@ function loadWithFfmpeg(file: string): LoadedAudio {
   const rate = Number(s?.sample_rate);
   const n = s?.channels ?? 0;
   if (probe.status !== 0 || !s || !rate || !n) {
-    throw new CliError(`Cannot read ${file} as a sound: ${probe.stderr.toString().trim().split("\n").pop() || "ffprobe found no audio stream"}`, EXIT.BAD_INPUT);
+    throw because("unreadable", new CliError(`Cannot read ${file} as a sound: ${probe.stderr.toString().trim().split("\n").pop() || "ffprobe found no audio stream"}`, EXIT.BAD_INPUT));
   }
   const duration = Number(info.format?.duration) || 0;
   if (duration * rate * n > MAX_AUDIO_SAMPLES) throw tooLong(file, Math.round(duration * rate * n));
   const res = run("ffmpeg", ["-v", "error", "-i", file, "-map", "0:a:0", "-f", "f32le", "-acodec", "pcm_f32le", "-ac", String(n), "-ar", String(rate), "pipe:1"]);
-  if (res.status !== 0) throw new CliError(`ffmpeg could not decode ${file}: ${res.stderr.toString().trim().split("\n").pop()}`, EXIT.BAD_INPUT);
+  if (res.status !== 0) throw because("unreadable", new CliError(`ffmpeg could not decode ${file}: ${res.stderr.toString().trim().split("\n").pop()}`, EXIT.BAD_INPUT));
   const count = Math.floor(res.stdout.length / 4 / n);
   if (!count) throw new CliError(`${file} has no samples`, EXIT.BAD_INPUT);
   if (count * n > MAX_AUDIO_SAMPLES) throw tooLong(file, count * n);

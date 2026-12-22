@@ -462,6 +462,8 @@ const THRESHOLD: ToolFlag = { flag: "--threshold", value: "dB", description: "Qu
 TOOLS.push({
   group: "audio",
   name: "info",
+  files: "audio",
+  each: true,
   args: "<sound>",
   summary: "How long and how loud a sound is, and whether it loops cleanly",
   details: [
@@ -548,6 +550,8 @@ TOOLS.push({
 TOOLS.push({
   group: "audio",
   name: "trim",
+  files: "audio",
+  each: true,
   args: "<sound>",
   summary: "Cut the silence off a sound's start and end",
   details: [
@@ -606,6 +610,8 @@ TOOLS.push({
 TOOLS.push({
   group: "audio",
   name: "convert",
+  files: "audio",
+  each: true,
   args: "<sound>",
   summary: "Save a sound as WAV, OGG, MP3 or FLAC",
   details: [

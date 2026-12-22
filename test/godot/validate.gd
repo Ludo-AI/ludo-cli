@@ -58,8 +58,8 @@ func check_case(c: Dictionary) -> void:
 	if not sf.has_animation(anim):
 		fail(name, "missing animation %s (have %s)" % [anim, sf.get_animation_names()])
 		return
-	if sf.get_animation_names().size() != 1:
-		fail(name, "expected exactly 1 animation, got %s" % [sf.get_animation_names()])
+	if sf.get_animation_names().size() != int(c.get("animations", 1)):
+		fail(name, "expected exactly %d animations, got %s" % [c.get("animations", 1), sf.get_animation_names()])
 	var expected_frames: Array = c.frames
 	if sf.get_frame_count(anim) != expected_frames.size():
 		fail(name, "frame count %d != %d" % [sf.get_frame_count(anim), expected_frames.size()])

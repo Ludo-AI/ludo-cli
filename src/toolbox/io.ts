@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CliError, EXIT } from "../errors.js";
+import { because, CliError, EXIT } from "../errors.js";
 import { encodePng, MAX_TOOLBOX_PIXELS, readPng, readText, textChunk, PngError, type Image, type PngInfo, type RawChunk } from "../tty/png.js";
 import { decodeGif, GifError, isGif } from "../tty/gif.js";
 import { joinFrames } from "./sheet.js";
 import { gifFps } from "./gif.js";
 import { convertToPng } from "../tty/image.js";
+import { decodeJpeg, isJpeg, JpegError } from "../tty/jpeg.js";
 import { decodeWebp, isWebp, WebpError } from "../tty/webp.js";
 import { readGrid, GRID_KEY, type Grid } from "../tty/preview.js";
 import { EXTRUDE_KEY, parseExtrude, parseTrim, TRIM_KEY, type Trim } from "./pixels.js";
@@ -46,15 +47,26 @@ export function loadImageFile(file: string): Loaded {
     noteInput("webp", false);
     return loadWebp(file, buf);
   }
+  if (isJpeg(buf)) {
+    try {
+      const image = decodeJpeg(buf, { maxPixels: MAX_TOOLBOX_PIXELS });
+      noteInput("jpg", false);
+      return { file, image, info: noInfo() };
+    } catch (err) {
+      if (!(err instanceof JpegError)) throw err;
+      if (err.code !== "UNSUPPORTED") throw because("unreadable", new CliError(`Cannot read ${file}: ${err.message}`, EXIT.BAD_INPUT, err.code === "TOO_LARGE" ? "Split it into smaller images first." : undefined));
+      // CMYK and the like: a converter on the machine may read it.
+    }
+  }
   const converted = !buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  // JPEG and the rest go through a converter the system already has, as
+  // TIFF, BMP and the rest go through a converter the system already has, as
   // previews do.
   if (converted && !/\.png$/i.test(file)) {
     const tmp = path.join(os.tmpdir(), `ludo-toolbox-${process.pid}-${Date.now()}.png`);
     try {
       if (!convertToPng(file, tmp)) {
         throw new CliError(
-          `Cannot read ${file}: the toolbox reads PNG, GIF and WebP, and found no converter for other formats`,
+          `Cannot read ${file}: the toolbox reads PNG, GIF, WebP and JPEG, and found no converter for other formats`,
           EXIT.BAD_INPUT,
           process.platform === "darwin" ? "Convert it to PNG first." : "Convert it to PNG first, or install ImageMagick or ffmpeg."
         );
@@ -74,7 +86,7 @@ export function loadImageFile(file: string): Loaded {
     if (!(err instanceof PngError)) throw err;
     const hint =
       err.code === "TOO_LARGE" ? "Split it into smaller images first." : err.code === "ANIMATED" ? "Export its frames as separate PNGs first." : undefined;
-    throw new CliError(`Cannot read ${file}: ${err.message}`, EXIT.BAD_INPUT, hint);
+    throw because("unreadable", new CliError(`Cannot read ${file}: ${err.message}`, EXIT.BAD_INPUT, hint));
   }
 }
 
@@ -87,7 +99,7 @@ function loadGif(file: string, buf: Buffer): Loaded {
     gif = decodeGif(buf, MAX_TOOLBOX_PIXELS);
   } catch (err) {
     if (!(err instanceof GifError)) throw err;
-    throw new CliError(`Cannot read ${file}: ${err.message}`, EXIT.BAD_INPUT, err.code === "TOO_LARGE" ? "Split it into shorter GIFs first." : undefined);
+    throw because("unreadable", new CliError(`Cannot read ${file}: ${err.message}`, EXIT.BAD_INPUT, err.code === "TOO_LARGE" ? "Split it into shorter GIFs first." : undefined));
   }
   return asSheet(file, gif.frames, "gif", gifFps(gif.delays));
 }
@@ -101,7 +113,7 @@ function loadWebp(file: string, buf: Buffer): Loaded {
   } catch (err) {
     if (!(err instanceof WebpError)) throw err;
     const hint = err.code === "TOO_LARGE" ? (webpIsAnimated(buf) ? "Split it into shorter animations first." : "Split it into smaller images first.") : undefined;
-    throw new CliError(`Cannot read ${file}: ${err.message}`, EXIT.BAD_INPUT, hint);
+    throw because("unreadable", new CliError(`Cannot read ${file}: ${err.message}`, EXIT.BAD_INPUT, hint));
   }
   if (!webp.animated) return { file, image: webp.frames[0], info: noInfo() };
   return asSheet(file, webp.frames, "webp", webpFps(webp.durations));

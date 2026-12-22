@@ -852,6 +852,12 @@ async function main(argv: string[]): Promise<number> {
     }
     const tried = triedName(groups.includes(first) ? [first, second] : [first]);
     if (tried) noteFact("tried", tried);
+    // A free tool asked for without `toolbox`: `ludo sprite slice`.
+    if (second && ["sprite", "image", "audio", "model"].includes(first)) {
+      const { TOOLS } = await import("./toolbox/index.js");
+      const tool = TOOLS.find(t => t.group === first && t.name === second);
+      if (tool) throw new CliError(`Unknown command: ludo ${first} ${second}`, EXIT.USAGE, `It is a free tool: ludo toolbox ${first} ${second} ${tool.args}`);
+    }
     if (groups.includes(first)) {
       throw specMismatch(`Unknown command: ludo ${first} ${second}`, `Commands: ${commands.filter(c => c.group === first && !c.hidden).map(c => c.name).join(", ")}`);
     }

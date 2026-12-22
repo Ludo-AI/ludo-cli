@@ -2,11 +2,12 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { decodePng, encodePng, isPng, type Image } from "./png.js";
+import { decodeJpeg, isJpeg } from "./jpeg.js";
+import { decodePng, encodePng, isPng, MAX_TOOLBOX_PIXELS, type Image } from "./png.js";
 import { decodeWebpPreview, isWebp } from "./webp.js";
 
-// Any image a preview might meet. PNG and WebP are decoded in-process; JPEG
-// and the rest go through a converter the system already has (sips on
+// Any image a preview might meet. PNG, WebP and JPEG are decoded in-process;
+// the rest go through a converter the system already has (sips on
 // macOS, ImageMagick or ffmpeg elsewhere) into a temporary PNG. No
 // converter, no preview: the caller says so and nothing else changes.
 
@@ -25,6 +26,16 @@ function converters(src: string, dst: string): [string, string[]][] {
   return list;
 }
 
+// A JPEG, unless it is of a kind the decoder leaves to a converter.
+function jpegImage(buf: Buffer): Image | undefined {
+  if (!isJpeg(buf)) return undefined;
+  try {
+    return decodeJpeg(buf, { maxPixels: MAX_TOOLBOX_PIXELS });
+  } catch {
+    return undefined;
+  }
+}
+
 // Writes a PNG copy of any image: a WebP (an animation's first frame) in
 // process, anything else through a converter. Returns false when it cannot
 // (dst is then absent).
@@ -35,6 +46,11 @@ export function convertToPng(src: string, dst: string): boolean {
       const img = decodeWebpPreview(buf);
       if (img) fs.writeFileSync(dst, encodePng(img));
       return !!img;
+    }
+    const jpeg = jpegImage(buf);
+    if (jpeg) {
+      fs.writeFileSync(dst, encodePng(jpeg));
+      return true;
     }
     for (const [cmd, args] of converters(src, dst)) {
       if (!(process.platform === "darwin" && cmd === "sips") && !which(cmd)) continue;
@@ -57,6 +73,8 @@ export function loadImage(file: string): Image | undefined {
   }
   if (isPng(buf)) return decodePng(buf);
   if (isWebp(buf)) return decodeWebpPreview(buf);
+  const jpeg = jpegImage(buf);
+  if (jpeg) return jpeg;
 
   const tmp = path.join(os.tmpdir(), `ludo-preview-${process.pid}-${Date.now()}.png`);
   try {

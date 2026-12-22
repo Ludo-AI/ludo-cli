@@ -59,7 +59,21 @@ export function makeCtx(globals: Globals, project?: Project): Ctx {
   return { globals, api: new Api(resolveApiUrl(globals.apiUrl), resolveApiKey(globals.apiKey)), jsonOut, vis, log, project, outDir };
 }
 
+// A toolbox command given several files runs its tool once per file and
+// prints one JSON document: what each run prints is caught here meanwhile.
+let caught: unknown[] | undefined;
+export async function catchJson<T>(run: () => Promise<T>): Promise<{ result: T; printed: unknown[] }> {
+  const before = caught;
+  const printed: unknown[] = (caught = []);
+  try {
+    return { result: await run(), printed };
+  } finally {
+    caught = before;
+  }
+}
+
 export function printJson(value: unknown, pretty: boolean) {
+  if (caught) return void caught.push(value);
   process.stdout.write(JSON.stringify(value, null, pretty ? 2 : 0) + "\n");
 }
 

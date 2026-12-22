@@ -99,6 +99,33 @@ export function spriteFramesTres(
   return out.join("\n") + "\n";
 }
 
+export interface SetAnimation {
+  name: string;
+  texturePath: string;
+  sheetWidth: number;
+  sheetHeight: number;
+  grid: SheetGrid;
+}
+
+/** Pure: one `.tres` holding several animations, each from its own sheet, for one AnimatedSprite2D. */
+export function spriteFramesSetTres(animations: SetAnimation[]): string {
+  if (!animations.length) throw new Error("Godot export: no animations");
+  const out: string[] = [`[gd_resource type="SpriteFrames" format=3]`, ""];
+  animations.forEach((a, k) => out.push(`[ext_resource type="Texture2D" path=${quote(a.texturePath)} id="${k + 1}_sheet"]`));
+  out.push("");
+  const entries = animations.map((a, k) => {
+    const { w, h } = frameSize(a.sheetWidth, a.sheetHeight, a.grid);
+    const frames = Array.from({ length: a.grid.frames }, (_, i) => {
+      const id = `AtlasTexture_${k + 1}_${i}`;
+      out.push(`[sub_resource type="AtlasTexture" id="${id}"]`, `atlas = ExtResource("${k + 1}_sheet")`, `region = Rect2(${(i % a.grid.cols) * w}, ${Math.floor(i / a.grid.cols) * h}, ${w}, ${h})`, "");
+      return `{\n"duration": 1.0,\n"texture": SubResource("${id}")\n}`;
+    });
+    return `{\n"frames": [${frames.join(", ")}],\n"loop": ${a.grid.loop === false ? "false" : "true"},\n"name": &${quote(a.name)},\n"speed": ${godotFloat(a.grid.fps)}\n}`;
+  });
+  out.push("[resource]", `animations = [${entries.join(", ")}]`);
+  return out.join("\n") + "\n";
+}
+
 /** Pure: the `.tscn` text, an AnimatedSprite2D playing `framesPath` with the pivot at its origin. */
 export function animatedSpriteScene(
   framesPath: string,

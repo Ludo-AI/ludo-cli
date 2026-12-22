@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CliError, EXIT } from "../errors.js";
+import { because, CliError, EXIT } from "../errors.js";
 import { printJson, type Ctx } from "../generate.js";
 import { keepLoop, type Grid } from "../tty/preview.js";
 import { backgroundOf, CONFIDENT, countFrames, guessGrid } from "./grid.js";
@@ -36,12 +36,12 @@ export function resolveGrid(src: Loaded, flagGrid: { cols: number; rows: number 
       const sure = (a: typeof guess.x) => a.confidence >= CONFIDENT;
       const best = `${sure(guess.x) ? guess.x.count : "?"} columns x ${sure(guess.y) ? guess.y.count : "?"} rows`;
       noteFact("grid_from", "unsure");
-      throw new CliError(
+      throw because("grid-unsure", new CliError(
         `Could not tell the grid of ${src.file} for sure (best guess: ${best})`,
         EXIT.BAD_INPUT,
         `Pass it with ${flag} ${sure(guess.x) ? guess.x.count : "<columns>"}x${sure(guess.y) ? guess.y.count : "<rows>"}.`,
         { guess: { cols: guess.cols, rows: guess.rows, confidence: Math.round(guess.confidence * 100) / 100 } }
-      );
+      ));
     }
     out = { grid: { cols: guess.cols, rows: guess.rows, frames: guess.frames, fps: 10 }, from: "detected", confidence: Math.round(guess.confidence * 100) / 100 };
   }
@@ -89,6 +89,8 @@ function commonBase(files: string[]): string {
 TOOLS.push({
   group: "sprite",
   name: "slice",
+  files: "image",
+  each: true,
   args: "<sheet>",
   summary: "Cut a spritesheet into one PNG per frame",
   details: [
@@ -153,23 +155,28 @@ TOOLS.push({
 TOOLS.push({
   group: "sprite",
   name: "join",
+  files: "image",
   args: "<frames...>",
   summary: "Put frames back together into one spritesheet",
   details: [
     "Frames are PNG files, or folders of them taken in natural order (walk-2 before walk-10).",
-    "Frames of different sizes are centred in cells of the largest one. The sheet remembers its",
+    "An animated GIF or WebP adds each of its frames, and gives the sheet its speed. Frames of",
+    "different sizes are centred in cells of the largest one. The sheet remembers its",
     "grid, so `ludo preview` plays it and `ludo toolbox sprite slice` cuts it back exactly."
   ],
   flags: [
     { flag: "--cols", value: "n", description: "Frames per row (default: a near-square grid)" },
-    { flag: "--fps", value: "n", description: "Frame rate the sheet remembers for previews and exports (default: 10)" }
+    { flag: "--fps", value: "n", description: "Frame rate the sheet remembers for previews and exports (default: an animated input's, else 10)" }
   ],
   async run(ctx: Ctx, call: ToolCall) {
     if (!call.args.length) throw new CliError("Usage: ludo toolbox sprite join <frames...> [--cols n]", EXIT.USAGE);
     const files = frameFiles(call.args);
-    const frames = files.map(loadImageFile);
+    // An animated GIF or WebP is its frames, not one picture of them.
+    const inputs = files.map(loadImageFile);
+    const frames = inputs.flatMap(f => (f.animation && f.grid ? sliceSheet(f.image, f.grid.cols, f.grid.rows, f.grid.frames).map((image): Loaded => ({ file: f.file, image, info: f.info })) : [f]));
+    const animated = inputs.find(f => f.animation && f.grid);
     const cols = Math.min(positiveInt(call, "--cols") ?? Math.ceil(Math.sqrt(frames.length)), frames.length);
-    const fps = positiveNumber(call, "--fps") ?? 10;
+    const fps = positiveNumber(call, "--fps") ?? animated?.grid?.fps ?? 10;
     const { sheet, cellW, cellH, rows } = joinFrames(
       frames.map(f => f.image),
       cols
@@ -208,6 +215,7 @@ TOOLS.push({
 TOOLS.push({
   group: "sprite",
   name: "frames",
+  files: "image",
   args: "<sheet>",
   summary: "Drop, reorder, reverse, ping-pong or hold frames of a spritesheet",
   details: [
@@ -351,6 +359,7 @@ function compareLoops(ctx: Ctx, call: ToolCall): number {
 TOOLS.push({
   group: "sprite",
   name: "loop",
+  files: "image",
   args: "<sheet> [<sheet>...]",
   summary: "How well an animation loops (0 to 1), or which of several takes loops best",
   details: [
@@ -426,6 +435,8 @@ const GODOT_ONE_SHEET =
 TOOLS.push({
   group: "sprite",
   name: "export",
+  files: "image",
+  each: true,
   args: "<sheet>",
   summary: "Write engine files for a spritesheet: a TexturePacker JSON atlas, Godot SpriteFrames or Unity sprites",
   details: [
@@ -519,6 +530,8 @@ TOOLS.push({
 TOOLS.push({
   group: "sprite",
   name: "gif",
+  files: "image",
+  each: true,
   args: "<sheet>",
   summary: "Turn a spritesheet into an animated GIF",
   details: [

@@ -29,8 +29,7 @@ const round = (v: number, places = 2) => Math.round(v * 10 ** places) / 10 ** pl
 
 function maxSideFlag(call: ToolCall): number {
   const v = positiveInt(call, "--max-size") ?? MAX_SIDE;
-  if (v < 256 || v > 8192) throw usage("--max-size takes pixels from 256 to 8192");
-  return v;
+  return Math.min(8192, Math.max(256, v));
 }
 
 // ---- image contact ----
@@ -175,6 +174,7 @@ export function drawImageContact(images: { name: string; image: Image; size?: st
 TOOLS.push({
   group: "image",
   name: "contact",
+  files: "image",
   args: "<images...>",
   summary: "One PNG of several images side by side, each labelled with its name and size",
   details: [
@@ -187,19 +187,19 @@ TOOLS.push({
     `${MAX_SIDE} px a side. It only draws: the images are not changed.`
   ],
   flags: [
-    { flag: "--cols", value: "n", description: "Images per row (default: whatever shows them largest)" },
-    { flag: "--cell", value: "px", description: "The largest cell (default 256)" },
-    { flag: "--max-size", value: "px", description: `The picture's longest side (default ${MAX_SIDE})` }
+    { flag: "--cols", value: "n", description: "Images per row (default: whatever shows them largest)", aliases: ["--columns", "--per-row"] },
+    { flag: "--cell", value: "px", description: "The largest cell, 16 to 1024 (default 256)", aliases: ["--cell-size", "--thumb", "--thumb-size", "--tile-size"] },
+    { flag: "--max-size", value: "px", description: `The picture's longest side, 256 to 8192 (default ${MAX_SIDE})`, aliases: ["--max-side", "--max-width"] }
   ],
   async run(ctx: Ctx, call: ToolCall) {
     if (!call.args.length) throw usage("Usage: ludo toolbox image contact <images...>");
     const maxSide = maxSideFlag(call);
-    const cell = positiveInt(call, "--cell") ?? 256;
-    if (cell < 16 || cell > 1024) throw usage("--cell takes pixels from 16 to 1024");
+    const cell = Math.min(1024, Math.max(16, positiveInt(call, "--cell") ?? 256));
+    // A cell or a row bigger than there is use for is the most there can be:
+    // an agent sizing a picture for a set it has not counted.
     const files = imageFiles(call.args);
     if (files.length > 400) throw usage(`${files.length} images is too many for one picture; the limit is 400`);
-    const cols = positiveInt(call, "--cols");
-    if (cols !== undefined && cols > files.length) throw usage(`--cols ${cols} is more than the ${files.length} images`);
+    const wantCols = positiveInt(call, "--cols");
     // A file that does not read is left out, with a note, not the whole picture.
     const skipped: { file: string; error: string }[] = [];
     const loaded = files.flatMap(f => {
@@ -212,7 +212,7 @@ TOOLS.push({
       }
     });
     if (!loaded.length) throw new CliError(`None of the images could be read: ${skipped.map(x => x.error).join("; ")}`, EXIT.BAD_INPUT);
-    if (cols !== undefined && cols > loaded.length) throw usage(`--cols ${cols} is more than the ${loaded.length} images read`);
+    const cols = wantCols === undefined ? undefined : Math.min(wantCols, loaded.length);
     // An animated GIF or WebP is drawn as its frames' sheet, captioned with its own size.
     const own = (s: Loaded) => (s.animation && s.grid ? { width: s.image.width / s.grid.cols, height: s.image.height / s.grid.rows, frames: s.grid.frames } : { width: s.image.width, height: s.image.height });
     const items = loaded.map(s => {

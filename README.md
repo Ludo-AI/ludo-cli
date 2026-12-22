@@ -144,6 +144,17 @@ replaced by its path.
 `ludo toolbox` holds tools that run on your machine: offline, with no account, no API key and no
 credits. They work on any spritesheet or sound, not only Ludo's.
 
+Most of them take many files in one run: several paths, a folder, or a quoted pattern, which works
+the same in every shell, Windows included. The answers come back as one JSON list
+(`{ count, failed, results: [...] }`), and a file that fails is reported in its place while the rest
+still run. One file prints what it always did.
+
+```sh
+ludo toolbox audio info assets/sfx                     # every sound in a folder
+ludo toolbox image scale "icons/*.png" --to 64x64      # a pattern; ** looks in folders below
+ludo toolbox sprite metrics idle.png walk.png jump.png
+```
+
 ```sh
 # Cut a spritesheet into one PNG per frame. The grid comes from --grid, from the sheet's Ludo
 # stamp, or is detected; when detection is not sure it stops and asks for --grid.
@@ -151,6 +162,7 @@ ludo toolbox sprite slice knight-walk.png
 
 # Put frames back together into a sheet that remembers its grid (ludo preview plays it)
 ludo toolbox sprite join ludo-output/knight-walk/ --cols 4 --fps 12
+ludo toolbox sprite join dance.gif                     # a GIF or animated WebP: its frames, at its speed
 
 # Edit the frames of a sheet: drop frame 7, hold frame 4 for three frames, play as a ping-pong
 ludo toolbox sprite frames knight-walk.png --drop 7 --hold 4x3 --pingpong
@@ -163,6 +175,10 @@ ludo toolbox sprite loop knight-walk.png
 # Several takes of one animation (like --n 4): which loops cleanest, the cleanest first.
 ludo toolbox sprite loop walk-1.png walk-2.png walk-3.png walk-4.png
 
+# What an image is: its real format, transparency, the box the art fills, colours, the size of its
+# art pixels, and a sheet's grid.
+ludo toolbox image info hero.png
+
 # Image edits. On a sheet (its Ludo stamp, or --grid) every frame gets the same edit, so the
 # frames stay aligned.
 ludo toolbox image trim knight-walk.png             # cut the empty border, one box for all frames
@@ -171,6 +187,8 @@ ludo toolbox image pad hero.png --to 128x128 --anchor bottom
 ludo toolbox image extrude tiles.png --by 2 --grid 8x8
 ludo toolbox image scale hero.png --by 4            # nearest neighbour; --by 1/4 scales down
 ludo toolbox image scale hero.png --by 1.5 --filter lanczos   # any factor; Pillow's filters
+ludo toolbox image scale hero.png --to 128x128      # fits inside, clear around; 128x or x128 sets one side
+ludo toolbox image crop hero.png --rect 8,0,48,64   # x,y,width,height; or --to 64x64 --anchor bottom
 ludo toolbox image flip knight-walk.png             # face the other way; --vertical for upside down
 ludo toolbox image rotate hero.png --by 90
 ludo toolbox image outline hero.png --color "#1a1c2c" # 1 px, no corners; --shape square, --width 2
@@ -181,6 +199,7 @@ ludo toolbox image psd head.png torso.png bg.png    # stack layers into one Phot
 # Palettes: list and save one (.hex, .gpl, .pal, .txt, .png), map onto a Lospec palette or
 # another sprite's colours, or swap colours (a red enemy becomes a blue one).
 ludo toolbox image palette hero.png --save hero.gpl
+ludo toolbox image palette "cast/*.png" --colors 32 --save cast.hex   # one palette for a whole set
 ludo toolbox image recolor knight-walk.png --palette pico-8.hex
 ludo toolbox image recolor slime.png --swap "#3fa34d,#2a6e33" --to "#3b6fd1,#24478a"
 
@@ -197,6 +216,9 @@ ludo toolbox sprite gif knight-walk.png --fps 12 --scale 4
 # Several animations of one character at one size and ground line, in one frame size: the web
 # app's Export Pack. Nudge one by file name, label or position; pack.json re-runs it exactly.
 ludo toolbox sprite pack idle.png walk.png jump.png --name knight --engine texturepacker
+# With --engine godot: one SpriteFrames .tres of every move for one AnimatedSprite2D. --pivot feet
+# stands every move on one point and adds the .tscn scene with that offset.
+ludo toolbox sprite pack idle.png walk.png jump.png --name knight --engine godot --pivot feet
 ludo toolbox sprite pack --manifest ludo-output/knight/pack.json --size walk=1.1 --ground jump=3
 
 # Animations played one after another, each placed so it continues from the last frame of the one
@@ -212,6 +234,7 @@ ludo toolbox sprite slice dance.gif
 # ffmpeg is found on the PATH or where brew, winget, scoop and choco put it; LUDO_FFMPEG names another.
 # A sheet holds 64 megapixels: without --width, a longer clip's frames are shrunk to fit.
 ludo toolbox sprite from-video knight-walk.mp4 --fps 12
+ludo toolbox sprite from-video knight-walk.mp4 --frames 16   # spread evenly over the clip
 ludo toolbox sprite video knight-walk.png --format webm --loops 3
 
 # Sound. WAV and MP3 are read in-process; OGG, FLAC and the rest, and writing OGG or MP3, need
@@ -223,6 +246,10 @@ ludo toolbox audio convert theme.mp3 --to ogg       # Ogg Vorbis for Godot and U
 # What is in a 3D model: meshes, triangles, size, textures, skeleton and animations; for a rigged
 # one which way it faces, and per clip whether it returns to its first pose and a walk's speed.
 ludo toolbox model info knight.glb
+# A picture of it: front, three-quarter, left, back, right and top, for an agent that can look at a
+# PNG and not at a GLB. Several models (or a folder) go in one picture.
+ludo toolbox model contact knight.glb
+ludo toolbox model contact "props/*.glb"
 
 # Setting a character up: where its feet and pivot are, its colliders, and one pixels per unit for
 # all its sheets (and which sheet is drawn at another size). They only report.

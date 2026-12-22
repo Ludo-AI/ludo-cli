@@ -117,6 +117,7 @@ const writeNew = (file: string, text: string) => {
 TOOLS.push({
   group: "image",
   name: "tiles",
+  files: "image",
   args: "<tileset>",
   summary: "Cut a tileset into tiles, or write the tileset files Tiled, Godot and Unity read",
   details: [
@@ -250,6 +251,8 @@ export function seams(img: Image): { x: number; y: number } {
 TOOLS.push({
   group: "image",
   name: "repeat",
+  files: "image",
+  each: true,
   args: "<tile>",
   summary: "Lay a tile out N x M times, and say whether its edges meet without a seam",
   details: [

@@ -1,16 +1,23 @@
+import fs from "node:fs";
+import path from "node:path";
 import { GLOBAL_FLAGS, type Parsed } from "../args.js";
 import { because, CliError, EXIT } from "../errors.js";
 import type { Ctx } from "../generate.js";
 import { hintId, noteFact, triedName } from "../telemetry.js";
+import { runEach } from "./each.js";
+import { expandFiles, expandPatterns } from "./inputs.js";
+import { closest, guessTool } from "./names.js";
 import { TOOL_GROUPS, TOOLS, type Tool, type ToolCall } from "./registry.js";
 import "./sprite.js";
 import "./sprite-pack.js";
 import "./sprite-sequence.js";
 import "./sprite-video.js";
 import "./image.js";
+import "./image-info.js";
 import "./tiles.js";
 import "./audio.js";
 import "./model.js";
+import "./model-contact.js";
 import "./sprite-analysis.js";
 import "./preview.js";
 import "./asset.js";
@@ -68,6 +75,9 @@ function toolboxHelp(): string {
       ? table(groups.map(g => [g, `${TOOL_GROUPS[g]}: ${TOOLS.filter(t => t.group === g).map(t => t.name).join(", ")}`]))
       : "  No tools yet.",
     "",
+    "Most tools take one file or many: several paths, a folder, or a quoted pattern (\"assets/*.png\").",
+    "Many at once print one JSON list, in one run.",
+    "",
     "Pixel art conversion and background removal are Ludo's: ludo image convert-to-pixel-art and",
     "ludo image remove-background (`ludo pricing` says which plans).",
     ""
@@ -93,6 +103,7 @@ function toolHelp(tool: Tool): string {
     ...(tool.details?.length ? ["", ...tool.details] : []),
     ...(tool.flags.length ? ["", "Flags:", table(tool.flags.map(f => [`${f.flag}${f.value ? ` <${f.value}>` : ""}`, f.description]))] : []),
     "",
+    ...(tool.each ? ["Several at once: pass more files, a folder, or a quoted pattern (\"assets/*\", \"assets/**/*\"). It runs on", "each and prints { count, failed, results: [{ file, ... }] }; one that fails does not stop the rest.", ""] : []),
     "Also: --out <dir> (default ./ludo-output), --json, --quiet. Free and offline: no login needed.",
     ""
   ].join("\n");
@@ -102,8 +113,9 @@ function toolHelp(tool: Tool): string {
 // cannot know which flags take a value, so it may have taken a positional as
 // a flag's value; scanning again with the tool's own flags keeps the
 // positionals in their order, which matters for `join a.png b.png`.
-export function parseToolArgv(argv: string[], tool: Tool): ToolCall {
-  const known = new Map(tool.flags.map(f => [f.flag, f]));
+// `words` is how many of them name the tool: `toolbox image trim` is three.
+export function parseToolArgv(argv: string[], tool: Tool, words = 3): ToolCall {
+  const known = new Map(tool.flags.flatMap(f => [f.flag, ...(f.aliases ?? [])].map(name => [name, f] as const)));
   const flags = new Map<string, string | true>();
   const lists = new Map<string, string[]>();
   const positionals: string[] = [];
@@ -129,19 +141,20 @@ export function parseToolArgv(argv: string[], tool: Tool): ToolCall {
     const spec = known.get(name);
     if (!spec) {
       const list = tool.flags.map(f => f.flag).join(", ");
-      throw because("unknown-flag", new CliError(`Unknown flag for ludo toolbox ${tool.group} ${tool.name}: ${name}`, EXIT.USAGE, list ? `Flags: ${list}` : undefined));
+      const near = closest(name, tool.flags.map(f => f.flag));
+      throw because("unknown-flag", new CliError(`Unknown flag for ludo toolbox ${tool.group} ${tool.name}: ${name}`, EXIT.USAGE, list ? `${near ? `Did you mean ${near}? ` : ""}Flags: ${list}` : undefined));
     }
     if (!spec.value) {
       if (eq >= 0) throw new CliError(`${name} does not take a value`, EXIT.USAGE);
-      flags.set(name, true);
+      flags.set(spec.flag, true);
       continue;
     }
     const value = eq >= 0 ? token.slice(eq + 1) : argv[++i];
     if (value === undefined) throw new CliError(`${name} needs a value`, EXIT.USAGE);
-    flags.set(name, value);
-    lists.set(name, [...(lists.get(name) ?? []), value]);
+    flags.set(spec.flag, value);
+    lists.set(spec.flag, [...(lists.get(spec.flag) ?? []), value]);
   }
-  return { args: positionals.slice(3), flags, lists };
+  return { args: positionals.slice(words), flags, lists };
 }
 
 // `ludo toolbox ...`. parsed.words starts with "toolbox"; argv is the whole
@@ -154,6 +167,24 @@ export async function toolbox(ctx: Ctx, parsed: Parsed, argv: string[], setLabel
   if (!group) {
     process.stdout.write(toolboxHelp());
     return help ? EXIT.OK : EXIT.USAGE;
+  }
+  // A name that is not one, but can only mean one tool, runs it.
+  const known = TOOLS.some(t => t.group === group && t.name === name);
+  const redirected = AT_LUDO[`${group} ${name}`] || MOVED[`${group} ${name}`];
+  if (!known && !redirected) {
+    const flat = !groupsInUse().includes(group);
+    const word = flat ? group : name;
+    const guess = word ? guessTool(flat ? undefined : group, word, parsed.words.slice(flat ? 2 : 3)) : undefined;
+    const said = triedName(["toolbox", group, ...(flat ? [] : [name])]);
+    if (guess?.tool) {
+      if (said) noteFact("tried", said);
+      if (!help && !ctx.globals.quiet) process.stderr.write(`Running ludo toolbox ${guess.tool.group} ${guess.tool.name}\n`);
+      return runTool(ctx, guess.tool, argv, flat ? 2 : 3, help, setLabel);
+    }
+    if (guess?.candidates.length) {
+      if (said) noteFact("tried", said);
+      throw because("ambiguous-tool", new CliError(`${word} is a tool of more than one kind`, EXIT.USAGE, `One of: ${guess.candidates.map(t => `ludo toolbox ${t.group} ${t.name}`).join(", ")}`));
+    }
   }
   const tried = triedName(["toolbox", group, ...(groupsInUse().includes(group) ? [name] : [])]);
   if (!groupsInUse().includes(group)) {
@@ -181,10 +212,33 @@ export async function toolbox(ctx: Ctx, parsed: Parsed, argv: string[], setLabel
     const names = TOOLS.filter(t => t.group === group).map(t => t.name);
     throw new CliError(`Unknown tool: ludo toolbox ${group} ${name}`, EXIT.USAGE, `Tools: ${names.join(", ")}`);
   }
-  setLabel(`toolbox ${group} ${name}`);
+  return runTool(ctx, tool, argv, 3, help, setLabel);
+}
+
+// `--out hero.png` names a file where a folder goes: the folder it is in, and
+// the name. Without this the result landed in a folder called hero.png.
+const FILE_OUT = /\.(png|webp|gif|jpe?g|wav|ogg|mp3|flac|mp4|webm|mov|psd)$/i;
+function fileOut(ctx: Ctx, tool: Tool, call: ToolCall): Ctx {
+  const out = ctx.globals.out;
+  if (!out || !FILE_OUT.test(out) || fs.statSync(out, { throwIfNoEntry: false })?.isDirectory()) return ctx;
+  const ext = path.extname(out);
+  // The format a converter should write, when --to does not say.
+  const format = tool.name === "convert" ? "--to" : tool.name === "video" ? "--format" : undefined;
+  if (format && !call.flags.has(format)) call.flags.set(format, ext.slice(1).toLowerCase());
+  return { ...ctx, outDir: path.dirname(path.resolve(out)), globals: { ...ctx.globals, name: ctx.globals.name || path.basename(out, ext) } };
+}
+
+async function runTool(ctx: Ctx, tool: Tool, argv: string[], words: number, help: boolean, setLabel: (label: string) => void): Promise<number> {
+  setLabel(`toolbox ${tool.group} ${tool.name}`);
   if (help) {
     process.stdout.write(toolHelp(tool));
     return EXIT.OK;
   }
-  return tool.run(ctx, parseToolArgv(argv, tool));
+  const call = parseToolArgv(argv, tool, words);
+  const to = fileOut(ctx, tool, call);
+  if (tool.each && tool.files) {
+    const { files, many } = expandFiles(call.args, tool.files);
+    return many ? runEach(to, tool, call, files) : tool.run(to, call);
+  }
+  return tool.run(to, { ...call, args: expandPatterns(call.args) });
 }

@@ -1,4 +1,5 @@
 import type { Ctx } from "../generate.js";
+import type { FileKind } from "./inputs.js";
 import { hintId, noteFact } from "../telemetry.js";
 
 // The toolbox's tools register themselves here (a module per group), so the
@@ -8,6 +9,7 @@ export interface ToolFlag {
   flag: string; // "--grid"
   value?: string; // placeholder when it takes a value: "CxR"
   description: string;
+  aliases?: string[]; // other names agents give it: taken, not listed in --help
 }
 
 export interface ToolCall {
@@ -23,6 +25,8 @@ export interface Tool {
   summary: string;
   details?: string[];
   flags: ToolFlag[];
+  files?: FileKind; // what its arguments are, when they are all files of one kind
+  each?: boolean; // takes one file; given more, a folder or a pattern, it runs on each
   run(ctx: Ctx, call: ToolCall): Promise<number>;
 }
 

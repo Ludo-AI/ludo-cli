@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { CliError, EXIT, localFsError } from "../errors.js";
+import { because, CliError, EXIT, localFsError } from "../errors.js";
 
 // Every toolbox input is read through here, so a file that will not open is a
 // usage error that says why, never a crash. Permission and disk errors go on
@@ -28,7 +28,7 @@ export function openError(err: unknown, file: string, what: string): unknown {
   if (!code || localFsError(err)) return err;
   // One quoted argument holding several files reads as one long name.
   const several = /\s/.test(file) && (code === "ENOENT" || code === "ENAMETOOLONG") ? "Give each file as its own argument, not several in one quoted string." : undefined;
-  if (code === "ENOENT") return new CliError(`File not found: ${file}`, EXIT.USAGE, several);
-  if (code === "EISDIR") return new CliError(`${file} is a folder, not ${what}`, EXIT.USAGE);
+  if (code === "ENOENT") return because("file-not-found", new CliError(`File not found: ${file}`, EXIT.USAGE, several));
+  if (code === "EISDIR") return because("is-a-folder", new CliError(`${file} is a folder, not ${what}`, EXIT.USAGE));
   return new CliError(`Cannot open ${file}: ${REASONS[code] ?? code}`, EXIT.USAGE, several);
 }

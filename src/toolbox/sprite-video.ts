@@ -27,6 +27,8 @@ const seconds = (call: ToolCall, flag: string) => {
 TOOLS.push({
   group: "sprite",
   name: "from-video",
+  files: "video",
+  each: true,
   args: "<video>",
   summary: "Turn a video clip into a spritesheet",
   details: [
@@ -38,6 +40,7 @@ TOOLS.push({
   ],
   flags: [
     { flag: "--fps", value: "n", description: "Frames per second to take (default: the video's)" },
+    { flag: "--frames", value: "n", description: "Take this many frames, spread evenly over the clip, instead of --fps", aliases: ["--count", "--num-frames"] },
     { flag: "--start", value: "seconds", description: "Where to begin (default 0)" },
     { flag: "--duration", value: "seconds", description: "How long to take (default: to the end)" },
     { flag: "--width", value: "px", description: "Resize frames to this width, keeping the aspect" },
@@ -48,16 +51,25 @@ TOOLS.push({
     const file = call.args[0];
     if (!fs.existsSync(file)) throw because("file-not-found", usage(`File not found: ${file}`));
     needFfmpeg();
-    const fps = positiveNumber(call, "--fps");
+    let fps = positiveNumber(call, "--fps");
+    const wanted = positiveInt(call, "--frames");
+    if (fps !== undefined && wanted) throw usage("--fps and --frames are two ways to say how many frames; pass one");
     if (fps !== undefined && fps > 120) throw usage("--fps goes up to 120");
     const width = positiveInt(call, "--width");
     if (width !== undefined && (width < 2 || width > 8192)) throw usage("--width takes 2 to 8192");
     const info = probeVideo(file);
+    if (wanted) {
+      const length = Math.min(seconds(call, "--duration") ?? Infinity, info.duration - (seconds(call, "--start") ?? 0));
+      if (!(length > 0)) throw because("no-length", usage(`${file} does not say how long it is there, so --frames cannot be spread over it; use --fps`));
+      // Never more than the clip has.
+      if (wanted < Math.round(length * info.fps)) fps = wanted / length;
+    }
     const take = { fps, start: seconds(call, "--start"), duration: seconds(call, "--duration"), width, maxPixels: MAX_TOOLBOX_PIXELS };
     // Too many pixels for one sheet and no --width given: the frames are
     // shrunk to fit, and the output says so.
     const fit = fitFrames(info, take);
-    const frames = decodeVideo(file, info, take);
+    const decoded = decodeVideo(file, info, take);
+    const frames = wanted ? decoded.slice(0, wanted) : decoded;
     const shrunk = fit.shrunk ? `Frames shrunk from ${info.width}x${info.height} to ${fit.width}x${fit.height} so the sheet stays within ${MAX_TOOLBOX_PIXELS / 1024 / 1024} megapixels; for full-size frames take fewer (--fps, --start, --duration), or pick the size with --width` : undefined;
     const n = frames.length;
     const cols = Math.min(n, positiveInt(call, "--cols") ?? Math.ceil(Math.sqrt(n)));
@@ -97,6 +109,8 @@ TOOLS.push({
 TOOLS.push({
   group: "sprite",
   name: "video",
+  files: "image",
+  each: true,
   args: "<sheet>",
   summary: "Turn a spritesheet into a video: WebM or MOV with transparency, or MP4",
   details: [
@@ -106,7 +120,7 @@ TOOLS.push({
     "--loops plays the animation that many times in the one file. Needs ffmpeg."
   ],
   flags: [
-    { flag: "--format", value: "name", description: "webm (default), mov or mp4" },
+    { flag: "--format", value: "name", description: "webm (default), mov or mp4", aliases: ["--to"] },
     { flag: "--fps", value: "n", description: "Frame rate (default: the sheet's, else 10)" },
     { flag: "--loops", value: "n", description: "Play the animation this many times (default 1)" },
     { flag: "--scale", value: "n", description: "Enlarge every pixel to n x n, for small pixel art (2-16)" },

@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CliError, EXIT } from "../errors.js";
+import { because, CliError, EXIT } from "../errors.js";
 import { printJson, type Ctx } from "../generate.js";
 import { MAX_TOOLBOX_PIXELS, type Image } from "../tty/png.js";
 import { keepLoop, type Grid } from "../tty/preview.js";
 import { countFrames } from "./grid.js";
 import { baseOf, carriedChunks, engineFiles, freeName, loadImageFile, shown, writePng, type Loaded, makeDir } from "./io.js";
 import { crop, joinFrames, sliceSheet } from "./sheet.js";
+import { expandFiles } from "./inputs.js";
 import { gridFlag, hexColour, positiveInt, textFlag } from "./flags.js";
 import {
   contentBox,
@@ -28,7 +29,7 @@ import {
 } from "./pixels.js";
 import { hint, playHint, TOOLS, type ToolCall, type ToolFlag } from "./registry.js";
 import { resizeNearest, resizePillow } from "./resample.js";
-import { PaletteMap } from "./quantize.js";
+import { PaletteMap, WuQuantizer } from "./quantize.js";
 import { coloursOf, hexOf, loadPalette, PALETTE_EXTENSIONS, PaletteError, savePalette } from "./palette.js";
 import { dropShadow, margins, outline, type Shape } from "./effects.js";
 import { encodeWebp, WEBP_MAX_SIDE } from "../tty/webp-encode.js";
@@ -133,6 +134,8 @@ const ANCHORS = ["center", "top", "bottom", "left", "right", "top-left", "top-ri
 TOOLS.push({
   group: "image",
   name: "trim",
+  files: "image",
+  each: true,
   args: "<image>",
   summary: "Cut away the empty border",
   details: [
@@ -168,6 +171,8 @@ TOOLS.push({
 TOOLS.push({
   group: "image",
   name: "pad",
+  files: "image",
+  each: true,
   args: "<image>",
   summary: "Add a border, grow to a size, or put back what trim cut",
   details: [
@@ -231,6 +236,8 @@ TOOLS.push({
 TOOLS.push({
   group: "image",
   name: "extrude",
+  files: "image",
+  each: true,
   args: "<image>",
   summary: "Repeat the edge pixels outward, so frames or tiles do not bleed",
   details: [
@@ -263,6 +270,59 @@ TOOLS.push({
   }
 });
 
+TOOLS.push({
+  group: "image",
+  name: "crop",
+  files: "image",
+  each: true,
+  args: "<image>",
+  summary: "Cut out a rectangle, or down to a size",
+  details: [
+    "--rect X,Y,W,H keeps that rectangle, from the top-left corner. --to WxH keeps that size, taken from",
+    "the middle or from --anchor (bottom keeps the feet). On a sheet every frame is cut alike, in the",
+    "frame's own pixels. To cut only the empty border, use `ludo toolbox image trim`, which remembers it.",
+    "`ludo toolbox image info` gives the size and where the art is."
+  ],
+  flags: [
+    { flag: "--rect", value: "X,Y,W,H", description: "Left, top, width and height of what to keep", aliases: ["--box", "--region", "--crop"] },
+    { flag: "--to", value: "WxH", description: "Keep this size, like 64x64", aliases: ["--size"] },
+    { flag: "--anchor", value: "where", description: "With --to, the part to keep: center (default), top, bottom, left, right, top-left..." },
+    ...SHARED
+  ],
+  async run(ctx, call) {
+    const [rect, to] = [textFlag(call, "--rect"), textFlag(call, "--to")];
+    if ((rect === undefined) === (to === undefined)) throw usageError("Pass --rect X,Y,W,H or --to WxH");
+    const anchor = textFlag(call, "--anchor") ?? "center";
+    if (!ANCHORS.includes(anchor)) throw usageError(`--anchor is one of ${ANCHORS.join(", ")} (got "${anchor}")`);
+    if (call.flags.has("--anchor") && to === undefined) throw usageError("--anchor only goes with --to");
+    const numbers = rect?.split(/\s*,\s*|\s+/).filter(Boolean).map(Number);
+    if (numbers && (numbers.length !== 4 || numbers.some(n => !Number.isInteger(n) || n < 0) || !numbers[2] || !numbers[3])) throw usageError(`--rect takes left,top,width,height in pixels, like 0,16,64,48 (got "${rect}")`);
+    const size = to === undefined ? undefined : /^(\d+)\s*[x×]\s*(\d+)$/i.exec(to.trim());
+    if (to !== undefined && (!size || !Number(size[1]) || !Number(size[2]))) throw usageError(`--to takes width x height, like --to 64x64 (got "${to}")`);
+    return runEdit(ctx, call, "ludo toolbox image crop <image> --rect X,Y,W,H | --to WxH", (frames, src) => {
+      const { width, height } = frames[0];
+      const what = frames.length > 1 ? "frames are" : "image is";
+      let box: { x: number; y: number; w: number; h: number };
+      if (numbers) {
+        const [x, y, w, h] = numbers;
+        if (x + w > width || y + h > height) throw usageError(`--rect ${numbers.join(",")} runs past the edge: ${path.basename(src.file)}'s ${what} ${width}x${height}`);
+        box = { x, y, w, h };
+      } else {
+        const [w, h] = [Number(size![1]), Number(size![2])];
+        if (w > width || h > height) throw new CliError(`--to ${w}x${h} is bigger than ${path.basename(src.file)}: its ${what} ${width}x${height}`, EXIT.USAGE, "To grow it, use `ludo toolbox image pad --to`.");
+        const [dx, dy] = [width - w, height - h];
+        box = { x: anchor.includes("left") ? 0 : anchor.includes("right") ? dx : dx >> 1, y: anchor.includes("top") ? 0 : anchor.includes("bottom") ? dy : dy >> 1, w, h };
+      }
+      // A crop is the new picture: no record of a border to put back.
+      return {
+        frames: frames.map(f => crop(f, box)),
+        facts: { crop: { x: box.x, y: box.y, width: box.w, height: box.h } },
+        says: `Cropped ${width}x${height} to ${box.w}x${box.h} at ${box.x},${box.y}`
+      };
+    });
+  }
+});
+
 const FILTERS = ["nearest", "bilinear", "bicubic", "lanczos"] as const;
 
 // --by: N or 1/N (whole factors, pixel-perfect), or any factor from 1/16 to
@@ -278,9 +338,66 @@ function parseFactor(raw: string | undefined): { up: number; down: number; f: nu
   return { up: 0, down: 0, f };
 }
 
+const MAX_SCALED_SIDE = 16384;
+
+// --to WxH, Wx or xH (or --width, --height): the size to end at.
+function targetSize(call: ToolCall): { w?: number; h?: number } | undefined {
+  const to = textFlag(call, "--to");
+  const [width, height] = [positiveInt(call, "--width"), positiveInt(call, "--height")];
+  if (to === undefined && width === undefined && height === undefined) {
+    if (call.flags.has("--to")) throw usageError("--to needs a size, like --to 128x128");
+    return undefined;
+  }
+  if (to !== undefined && (width !== undefined || height !== undefined)) throw usageError("Pass --to, or --width and --height, not both");
+  let size: { w?: number; h?: number } = { w: width, h: height };
+  if (to !== undefined) {
+    const m = /^(\d*)\s*[x×,]\s*(\d*)$/i.exec(to.trim()) ?? /^(\d+)()$/.exec(to.trim());
+    if (!m || (!m[1] && !m[2])) throw usageError(`--to takes width x height, like --to 128x128, 128x or x64 (got "${to}")`);
+    size = { w: m[1] ? Number(m[1]) : undefined, h: m[2] ? Number(m[2]) : undefined };
+  }
+  for (const v of [size.w, size.h]) if (v !== undefined && (v < 1 || v > MAX_SCALED_SIDE)) throw usageError(`A side is 1 to ${MAX_SCALED_SIDE} pixels (got ${v})`);
+  return size;
+}
+
+function scaleTo(frames: Image[], src: Loaded, target: { w?: number; h?: number }, fit: "contain" | "stretch", filter: (typeof FILTERS)[number]): Edit {
+  const { width, height } = frames[0];
+  const byWidth = target.w !== undefined ? target.w / width : Infinity;
+  const byHeight = target.h !== undefined ? target.h / height : Infinity;
+  const f = Math.min(byWidth, byHeight);
+  const side = (v: number, by: number, want?: number) => (want !== undefined && by === f ? want : Math.max(1, Math.round(v * f)));
+  const stretch = fit === "stretch" && target.w !== undefined && target.h !== undefined;
+  const [w, h] = stretch ? [target.w!, target.h!] : [side(width, byWidth, target.w), side(height, byHeight, target.h)];
+  let out = w === width && h === height ? frames : frames.map(fr => (filter === "nearest" ? resizeNearest(fr, w, h) : resizePillow(fr, w, h, filter)));
+  const uniform = !stretch || Math.abs(byWidth - byHeight) < 1e-9;
+  let trim = uniform ? trimScaledBy(src.trim, f, w, h) : undefined;
+  const [dx, dy] = [(target.w ?? w) - w, (target.h ?? h) - h];
+  const sides: Sides = { top: dy >> 1, bottom: dy - (dy >> 1), left: dx >> 1, right: dx - (dx >> 1) };
+  if (dx || dy) {
+    out = out.map(fr => pad(fr, sides));
+    trim = trimPadded(trim, sides);
+  }
+  const { width: ow, height: oh } = out[0];
+  // Pixel art wants whole factors: any other makes some pixels wider than others.
+  const uneven = filter === "nearest" && !Number.isInteger(f) && !Number.isInteger(1 / f);
+  return {
+    frames: out,
+    trim,
+    facts: {
+      scale: uniform ? Math.round(f * 1e6) / 1e6 : { x: Math.round(byWidth * 1e6) / 1e6, y: Math.round(byHeight * 1e6) / 1e6 },
+      filter,
+      ...(dx || dy ? { art: { x: sides.left, y: sides.top, width: w, height: h } } : {}),
+      ...(uneven ? { note: "not a whole factor: pixel art gets uneven pixels, and other art looks better with --filter lanczos" } : {}),
+      ...trimJson(trim)
+    },
+    says: `Scaled ${width}x${height} to ${ow}x${oh}${dx || dy ? ` (the art is ${w}x${h}, centred)` : ""}${filter === "nearest" ? "" : ` (${filter})`}`
+  };
+}
+
 TOOLS.push({
   group: "image",
   name: "scale",
+  files: "image",
+  each: true,
   args: "<image>",
   summary: "Scale up or down: pixel-perfect by whole factors, or by any factor",
   details: [
@@ -289,21 +406,36 @@ TOOLS.push({
     "very same pixels. Pixels left over when the size does not divide by N are dropped (the JSON says",
     "how many). Any other factor (--by 1.5, --by 2/3) sizes the result to the rounded size, each pixel",
     "taking the source pixel under its centre; --filter smooths instead, for art that is not pixel art.",
-    "Filters are Pillow's and give its very pixels."
+    "Filters are Pillow's and give its very pixels.",
+    "",
+    "--to gives a size instead: --to 128x128, or one side and the other follows (--to 128x, --to x64).",
+    "On a sheet it is each frame's size. The art keeps its proportions: when they are not the size's,",
+    "it is fitted inside and centred on transparency (--fit stretch fills the size instead)."
   ],
   flags: [
-    { flag: "--by", value: "N|1/N|F", description: "2 to 16 or 1/2 to 1/16 pixel-perfect, or any factor from 1/16 to 16 (1.5, 0.75, 2/3)" },
+    { flag: "--by", value: "N|1/N|F", description: "2 to 16 or 1/2 to 1/16 pixel-perfect, or any factor from 1/16 to 16 (1.5, 0.75, 2/3)", aliases: ["--factor", "--scale"] },
+    { flag: "--to", value: "WxH", description: "The size to end at, like 128x128, 128x or x64 (each frame's, on a sheet)", aliases: ["--size"] },
+    { flag: "--width", value: "px", description: "Same as --to <px>x" },
+    { flag: "--height", value: "px", description: "Same as --to x<px>" },
+    { flag: "--fit", value: "contain|stretch", description: "With --to WxH of other proportions: fit inside it (default), or fill it" },
     { flag: "--filter", value: "name", description: "nearest (default), bilinear, bicubic or lanczos" },
     ...SHARED
   ],
   async run(ctx, call) {
     const raw = textFlag(call, "--by");
-    const factor = parseFactor(raw);
-    if (!factor) throw usageError(`--by takes a factor from 1/16 to 16 other than 1: 2, 1/2, 1.5 or 2/3 (got "${raw ?? ""}")`);
+    const target = targetSize(call);
+    if (target && call.flags.has("--by")) throw usageError("Pass --by or a size (--to, --width, --height), not both");
+    if (!target && raw === undefined) throw usageError("Say how much: --by 2, or a size: --to 128x128");
+    const fit = textFlag(call, "--fit") ?? "contain";
+    if (fit !== "contain" && fit !== "stretch") throw usageError(`--fit takes contain or stretch (got "${fit}")`);
+    if (call.flags.has("--fit") && !(target?.w && target.h)) throw usageError("--fit goes with a width and a height, like --to 128x128");
+    const factor = target ? undefined : parseFactor(raw);
+    if (!target && !factor) throw usageError(`--by takes a factor from 1/16 to 16 other than 1: 2, 1/2, 1.5 or 2/3 (got "${raw ?? ""}")`);
     const filterRaw = (textFlag(call, "--filter") ?? (call.flags.has("--filter") ? "" : "nearest")).toLowerCase();
     if (!(FILTERS as readonly string[]).includes(filterRaw)) throw usageError(`--filter takes ${FILTERS.join(", ")} (got "${filterRaw}")`);
     const filter = filterRaw as (typeof FILTERS)[number];
-    const { up, down, f } = factor;
+    if (target) return runEdit(ctx, call, "ludo toolbox image scale <image> --to 128x128", (frames, src) => scaleTo(frames, src, target, fit, filter));
+    const { up, down, f } = factor!;
     const whole = filter === "nearest" && (up > 1 || down > 1);
     const label = whole ? (up > 1 ? String(up) : `1/${down}`) : raw!.replace(/\s+/g, "");
     return runEdit(ctx, call, "ludo toolbox image scale <image> --by 2", (frames, src) => {
@@ -333,41 +465,79 @@ TOOLS.push({
   }
 });
 
+// Wu's quantizer over the colours, then each colour's pixels counted to the
+// nearest one kept.
+function reducePalette(colours: { colour: [number, number, number]; count: number }[], max: number) {
+  const wu = new WuQuantizer();
+  for (const { colour, count } of colours) wu.add(...colour, count);
+  const kept = wu.palette(max).map(c => ({ colour: c.map(v => Math.round(v)) as [number, number, number], count: 0 }));
+  for (const { colour, count } of colours) {
+    let best = kept[0];
+    let least = Infinity;
+    for (const k of kept) {
+      const d = (k.colour[0] - colour[0]) ** 2 + (k.colour[1] - colour[1]) ** 2 + (k.colour[2] - colour[2]) ** 2;
+      if (d < least) [best, least] = [k, d];
+    }
+    best.count += count;
+  }
+  return kept.filter(k => k.count).sort((a, b) => b.count - a.count);
+}
+
 TOOLS.push({
   group: "image",
   name: "palette",
-  args: "<image>",
-  summary: "List an image's colours, most used first, and save them as a palette file",
+  files: "image",
+  args: "<images...>",
+  summary: "List the colours of an image, or of a whole set, and save them as a palette file",
   details: [
     "A sheet's colours are counted over all its frames. --save writes them in the format its extension",
     "names: .hex (Lospec), .gpl (GIMP, Aseprite), .pal (JASC, Aseprite), .txt (Paint.NET) or .png (one",
-    "pixel per colour). Use it with `ludo toolbox image recolor --palette` to give other art the same colours."
+    "pixel per colour). Use it with `ludo toolbox image recolor --palette` to give other art the same colours.",
+    "Several images (or a folder, or a pattern) give one palette for them all. --colors 32 reduces it to",
+    "that many, each the average of the colours it stands for (Wu's quantizer)."
   ],
   flags: [
     { flag: "--save", value: "file", description: "Write the palette to a .hex, .gpl, .pal, .txt or .png file" },
+    { flag: "--colors", value: "n", description: "Reduce to at most this many colours, 1 to 256", aliases: ["--colours", "--max-colors", "--max"] },
     { flag: "--top", value: "n", description: "List this many colours (default 16; the JSON and --save have them all)" }
   ],
   async run(ctx, call) {
-    if (call.args.length !== 1) throw new CliError("Usage: ludo toolbox image palette <image> [--save palette.hex]", EXIT.USAGE);
-    const src = loadImageFile(call.args[0]);
+    const { files } = expandFiles(call.args, "image");
+    if (!files.length) throw new CliError("Usage: ludo toolbox image palette <images...> [--colors 32] [--save palette.hex]", EXIT.USAGE);
     const save = textFlag(call, "--save");
     if (save !== undefined && !PALETTE_EXTENSIONS.includes(path.extname(save).toLowerCase())) {
       throw usageError(`--save writes ${PALETTE_EXTENSIONS.join(", ")} files (got "${save}")`);
     }
     const top = call.flags.has("--top") ? positiveInt(call, "--top")! : 16;
-    const colours = coloursOf([src.image]).sort((a, b) => b.count - a.count);
-    if (!colours.length) throw new CliError(`${src.file} is transparent all over: it has no colours`, EXIT.BAD_INPUT);
+    const reduce = positiveInt(call, "--colors");
+    if (reduce !== undefined && reduce > 256) throw usageError("--colors goes up to 256");
+    // One file at a time: a folder of sheets need not fit in memory together.
+    const tally = new Map<string, { colour: [number, number, number]; count: number }>();
+    for (const f of files) {
+      for (const c of coloursOf([loadImageFile(f).image])) {
+        const key = hexOf(c.colour);
+        const seen = tally.get(key);
+        if (seen) seen.count += c.count;
+        else tally.set(key, c);
+      }
+    }
+    const what = files.length === 1 ? files[0] : `The set of ${files.length} images`;
+    let colours = [...tally.values()].sort((a, b) => b.count - a.count);
+    const found = colours.length;
+    if (reduce !== undefined && found > reduce) colours = reducePalette(colours, reduce);
+    if (!colours.length) throw new CliError(`${what} is transparent all over: it has no colours`, EXIT.BAD_INPUT);
     if (save !== undefined && colours.length > 1024) {
-      throw new CliError(`${src.file} has ${colours.length} colours, too many for a palette file (at most 1024)`, EXIT.BAD_INPUT);
+      throw because("too-many-colours", new CliError(`${what} has ${colours.length} colours, too many for a palette file (at most 1024)`, EXIT.BAD_INPUT, "Reduce them with --colors 32 (up to 256)."));
     }
     if (save !== undefined) savePalette(save, colours.map(c => c.colour));
     const pixels = colours.reduce((n, c) => n + c.count, 0);
-    const next = hint("Give other art these colours", `ludo toolbox image recolor <image> --palette ${save !== undefined ? shown(save) : shown(src.file)}`);
+    const next = hint("Give other art these colours", `ludo toolbox image recolor <image> --palette ${save !== undefined ? shown(save) : shown(files[0])}`);
     if (ctx.jsonOut) {
       printJson(
         {
-          image: shown(src.file),
+          ...(files.length === 1 ? { image: shown(files[0]) } : { images: files.map(shown) }),
           count: colours.length,
+          ...(colours.length !== found ? { reduced_from: found } : {}),
           colors: colours.slice(0, 4096).map(c => ({ hex: hexOf(c.colour), pixels: c.count })),
           ...(save !== undefined ? { saved: shown(save) } : {}),
           ...(ctx.globals.quiet ? {} : { hint: next })
@@ -375,7 +545,7 @@ TOOLS.push({
         false
       );
     } else {
-      process.stdout.write(`${colours.length} colours in ${pixels} opaque pixels\n`);
+      process.stdout.write(`${colours.length} colours${colours.length !== found ? ` (reduced from ${found})` : ""} in ${pixels} opaque pixels${files.length > 1 ? ` of ${files.length} images` : ""}\n`);
       for (const c of colours.slice(0, top)) process.stdout.write(`  ${hexOf(c.colour)}  ${((c.count / pixels) * 100).toFixed(1).padStart(5)}%\n`);
       if (colours.length > top) process.stdout.write(`  ... and ${colours.length - top} more\n`);
       if (save !== undefined) process.stdout.write(`Saved ${shown(save)}\n`);
@@ -388,6 +558,8 @@ TOOLS.push({
 TOOLS.push({
   group: "image",
   name: "recolor",
+  files: "image",
+  each: true,
   args: "<image>",
   summary: "Map art onto a given palette, or swap one palette for another",
   details: [
@@ -479,6 +651,8 @@ const SHAPES = ["circle", "square", "diamond"] as const;
 TOOLS.push({
   group: "image",
   name: "outline",
+  files: "image",
+  each: true,
   args: "<image>",
   summary: "Draw an outline around the art",
   details: [
@@ -516,6 +690,8 @@ TOOLS.push({
 TOOLS.push({
   group: "image",
   name: "shadow",
+  files: "image",
+  each: true,
   args: "<image>",
   summary: "Put a drop shadow under the art",
   details: [
@@ -556,6 +732,8 @@ TOOLS.push({
 TOOLS.push({
   group: "image",
   name: "convert",
+  files: "image",
+  each: true,
   args: "<image>",
   summary: "Save an image as PNG or lossless WebP",
   details: [
@@ -603,6 +781,8 @@ const hex = (c: number[]) => `#${c.slice(0, 3).map(v => v.toString(16).padStart(
 TOOLS.push({
   group: "image",
   name: "flip",
+  files: "image",
+  each: true,
   args: "<image>",
   summary: "Mirror left-right (the default) or upside down",
   details: ["A character facing right then faces left. On a sheet every frame flips in its own cell."],
@@ -626,6 +806,8 @@ TOOLS.push({
 TOOLS.push({
   group: "image",
   name: "rotate",
+  files: "image",
+  each: true,
   args: "<image>",
   summary: "Turn by 90, 180 or 270 degrees clockwise",
   details: ["On a sheet every frame turns in its own cell; frames that are not square swap width and height."],
@@ -680,6 +862,7 @@ function layersFromManifestDir(dir: string): { file: string; name: string }[] {
 TOOLS.push({
   group: "image",
   name: "psd",
+  files: "image",
   args: "<images-or-dir...>",
   summary: "Stack layer images (or a layers.json folder) into one layered PSD",
   details: [

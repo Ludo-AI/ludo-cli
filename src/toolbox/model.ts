@@ -5,6 +5,7 @@ import { printJson, type Ctx } from "../generate.js";
 import { shown } from "./io.js";
 import { hint, TOOLS, type ToolCall } from "./registry.js";
 import { readInput } from "./read-file.js";
+import { noteInput } from "../telemetry.js";
 
 // What is in a glTF 2.0 model (.glb, or .gltf with its buffers), read from
 // its JSON as the spec (Khronos glTF 2.0) lays it out: the counts Khronos's
@@ -910,6 +911,8 @@ function clipLine(a: { name: string; seconds: number } & ClipFacts): string {
 TOOLS.push({
   group: "model",
   name: "info",
+  files: "model",
+  each: true,
   args: "<model>",
   summary: "What is in a glTF or GLB model: meshes, triangles, size, textures, rig and animations",
   details: [
@@ -932,6 +935,7 @@ TOOLS.push({
     if (call.args.length !== 1) throw new CliError("Usage: ludo toolbox model info <model.glb>", EXIT.USAGE);
     const file = call.args[0];
     const buf = readInput(file, "a model");
+    noteInput(path.extname(file).slice(1) || "other", false);
     let info: ReturnType<typeof modelInfo>;
     let facts: ReturnType<typeof animationFacts> | undefined;
     try {

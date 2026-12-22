@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 // to run.sh only, so it does nothing when the test runner spawns it.
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 
-const { spriteFramesTres, writeGodotSpriteFrames, writeGodotScene, godotTexturePath } = await import("../../dist/tty/godot.js");
+const { spriteFramesSetTres, spriteFramesTres, writeGodotSpriteFrames, writeGodotScene, godotTexturePath } = await import("../../dist/tty/godot.js");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, "out");
@@ -108,6 +108,22 @@ const cases = [];
   const { width, height } = writeSheet(sheet, grid, 24, 16);
   const tres = writeGodotSpriteFrames(sheet, width, height, grid, "walk");
   cases.push(expected("4x2 partial row, 7 frames (res://, nested)", tres, "res://out/res/nested dir/walk.png", grid, 24, 16, "walk"));
+}
+
+// 2b. Two sheets of different grids in one .tres, as `sprite pack --engine godot` writes a character.
+{
+  const moves = [
+    { name: "idle", grid: { cols: 3, rows: 2, frames: 5, fps: 6 } },
+    { name: "wall slam", grid: { cols: 2, rows: 1, frames: 2, fps: 12.5, loop: false } },
+  ];
+  const set = moves.map(({ name, grid }) => {
+    const sheet = path.join(out, "res", "pack", `${name}.png`);
+    const { width, height } = writeSheet(sheet, grid, 16, 24);
+    return { name, texturePath: godotTexturePath(sheet), sheetWidth: width, sheetHeight: height, grid };
+  });
+  const tres = path.join(out, "res", "pack", "hero.tres");
+  fs.writeFileSync(tres, spriteFramesSetTres(set));
+  for (const { name, grid } of moves) cases.push({ ...expected(`pack in one .tres: ${name}`, tres, `res://out/res/pack/${name}.png`, grid, 16, 24, name), animations: 2 });
 }
 
 // 3. Same sheet written twice -> second .tres gets the -2 suffix, both load.

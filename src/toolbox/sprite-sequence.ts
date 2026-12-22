@@ -10,7 +10,7 @@ import type { ArtMode } from "./pack.js";
 import { uniquifyNames } from "./packMath.js";
 import { buildSequence, type AlignMode, type Transition } from "./sequence.js";
 import { MAX_SEQUENCE_FRAME_PX, sequenceGrid } from "./sequenceMath.js";
-import { folderName, frameSizeFlag, manifestPath, parseNumber, perAnimation, readInputs, readManifest, usage, type SavedAnimation } from "./animations.js";
+import { folderName, frameSizeFlag, manifestPath, parseNumber, perAnimation, expandSheets, readInputs, readManifest, usage, type SavedAnimation } from "./animations.js";
 import { textFlag } from "./flags.js";
 import { hint, TOOLS, type ToolCall } from "./registry.js";
 
@@ -61,6 +61,7 @@ function savedTransition(t: SavedTransition | undefined, file: string, i: number
 TOOLS.push({
   group: "sprite",
   name: "sequence",
+  files: "image",
   args: "<sheets...>",
   summary: "Chain animations one after another (idle, jump, land) so the moves join up",
   details: [
@@ -121,7 +122,7 @@ TOOLS.push({
     const vertical = pixels("--vertical", n => Number.isInteger(n) && n >= 0, "whole pixels, 0 or more") ?? manifest?.vertical ?? null;
     const horizontal = pixels("--horizontal", Number.isInteger, "whole pixels, like -4") ?? manifest?.horizontal ?? null;
 
-    const inputs = manifest ? manifest.animations.map(a => path.resolve(base, a.input)) : call.args;
+    const inputs = manifest ? manifest.animations.map(a => path.resolve(base, a.input)) : expandSheets(call.args);
     const { animations, names, warnings } = readInputs(call, inputs, manifest?.animations);
     const fpsFlags = perAnimation(call, "--fps", names, parseNumber("--fps", n => n > 0, "a number above 0"));
     const fps = animations.map((a, i) => fpsFlags.get(i) ?? manifest?.animations[i].fps ?? a.grid.fps);

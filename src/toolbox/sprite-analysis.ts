@@ -1011,6 +1011,8 @@ function everyFlag(call: ToolCall): number | undefined {
 TOOLS.push({
   group: "sprite",
   name: "metrics",
+  files: "image",
+  each: true,
   args: "<sheet>",
   summary: "Measure each frame (bounds, body, ground line, centre of mass) and suggest a pivot, with engine values",
   details: [
@@ -1114,6 +1116,8 @@ const SHAPES = ["box", "capsule", "hull", "polygon"] as const;
 TOOLS.push({
   group: "sprite",
   name: "collide",
+  files: "image",
+  each: true,
   args: "<sheet>",
   summary: "Collision shapes for a sprite's body: box and capsule, and on request the hull and outline, for each engine",
   details: [
@@ -1474,6 +1478,7 @@ type Cause = "scale" | "input_image" | "pose_or_image" | "pose";
 TOOLS.push({
   group: "sprite",
   name: "compare",
+  files: "image",
   args: "<sheet>...",
   summary: "One character's sheets side by side: how big each is drawn, one pixels per unit for all, frame size, ground, pivot, fps",
   details: [
