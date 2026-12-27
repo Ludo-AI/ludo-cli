@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CliError, EXIT } from "./errors.js";
 
 export const DEFAULT_API_URL = "https://api.ludo.ai";
 
@@ -71,7 +72,20 @@ export function readConfig(): StoredConfig {
 }
 
 export function writeConfig(config: StoredConfig): string {
-  fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
+  try {
+    fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
+  } catch (err) {
+    // The rest (no permission, a read-only disk) is worded by localFsError.
+    // These two are a config path that can't exist: a home on a system folder
+    // or a missing drive, or a file where a folder should be.
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR" && code !== "EEXIST") throw err;
+    throw new CliError(
+      `Could not create the config folder ${configDir()}.`,
+      EXIT.ERROR,
+      "Set LUDO_CONFIG_DIR to a folder you can write to."
+    );
+  }
   const file = configFile();
   fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
   // writeFileSync keeps an existing file's mode, so tighten it explicitly.

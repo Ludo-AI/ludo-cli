@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import { buildEvent, parseStack, scrub } from "../dist/crash.js";
 import { PACKAGE_ROOT } from "../dist/config.js";
 
@@ -56,5 +59,27 @@ test("a short configured key does not shred ordinary words", () => {
     assert.equal(scrub("Expected property name"), "Expected property name");
   } finally {
     delete process.env.LUDO_API_KEY;
+  }
+});
+
+// LUDO-CLI-N: a home folder that can't be created ended `ludo login` with a
+// stack trace and a crash report.
+test("a config folder that can't be created is a plain error with a way out", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ludo-config-"));
+  try {
+    const file = path.join(dir, "file");
+    fs.writeFileSync(file, "");
+    for (const configDir of [file, path.join(file, "ludo")]) {
+      const run = spawnSync(process.execPath, [path.join(PACKAGE_ROOT, "dist", "cli.js"), "update", "--auto", "off"], {
+        encoding: "utf8",
+        env: { ...process.env, LUDO_CONFIG_DIR: configDir, LUDO_TELEMETRY: "0" }
+      });
+      assert.equal(run.status, 1, run.stderr);
+      assert.match(run.stderr, /Could not create the config folder/);
+      assert.match(run.stderr, /LUDO_CONFIG_DIR/);
+      assert.doesNotMatch(run.stderr, /\n\s+at /);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
