@@ -1,0 +1,46 @@
+{
+  "name": "ludo",
+  "version": "0.5.1",
+  "description": "Generate game assets with the Ludo AI ludo CLI: sprites and spritesheet animations, images, directional sprites, 3D models with rigging and animation, video, sound effects, music and voices. Plus free offline tools: slice and pack spritesheets, pivots and collision boxes, engine export, palettes, audio checks.",
+  "author": {
+    "name": "Ludo AI",
+    "email": "support@ludo.ai",
+    "url": "https://ludo.ai"
+  },
+  "homepage": "https://ludo.ai/developers/cli",
+  "repository": "https://github.com/Ludo-AI/ludo-cli",
+  "license": "MIT",
+  "keywords": [
+    "game-development",
+    "gamedev",
+    "game-assets",
+    "sprites",
+    "spritesheet",
+    "pixel-art",
+    "3d-models",
+    "sound-effects",
+    "godot",
+    "unity"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Ludo AI",
+    "shortDescription": "Generate game assets",
+    "longDescription": "Make sprites and spritesheet animations, images, directional sprites, 3D models with rigging and animation, video, sound effects, music and voices with the Ludo AI ludo CLI. Generating needs a Ludo account on a Pro or Studio plan and costs credits. The ludo toolbox commands are free and work offline with no account: slice and pack spritesheets, find pivots and collision boxes, export to Godot, Unity or Phaser, recolor to a palette and check audio.",
+    "developerName": "Ludo AI",
+    "category": "Creativity",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://ludo.ai/developers/cli",
+    "privacyPolicyURL": "https://ludo.ai/privacy-policies",
+    "termsOfServiceURL": "https://ludo.ai/terms-of-service",
+    "defaultPrompt": [
+      "Use Ludo to make a pixel-art knight and animate it walking.",
+      "Use the free ludo toolbox to slice this spritesheet and export it to Godot."
+    ],
+    "composerIcon": "./assets/logo.png",
+    "logo": "./assets/logo.png"
+  }
+}
